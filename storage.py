@@ -72,40 +72,46 @@ def covering(rows, path):
     return max((r for r in rows if below(path, r.target)), key=lambda r: len(r.target), default=None)
 
 
-def scope(rows, root, side):
-    ancestor = covering(rows, root)
-    base = ancestor.at(root) if ancestor else Mount(root, "layer", side)
-    scoped = [replace(base, target=())]
-    scoped.extend(replace(r, target=r.target[len(root):]) for r in rows
-                  if r.target != root and below(r.target, root))
-    require(len(scoped) <= 256, "too many mount targets")
-    return scoped
+def rooted(rows, side):
+    entries = table(rows)
+    base = entries.pop((), Mount((), "layer", side))
+    return [base, *entries.values()]
 
 
-def compare(before, after):
+def relevant(rows, root):
+    parent = covering(rows, root)
+    return [r for r in rows if r is parent or below(r.target, root)]
+
+
+def compare(oldrows, newrows, oldroot, newroot):
     """No fallback verdict if the binary is absent or its reply is inconsistent."""
+    before, after = rooted(oldrows, "old"), rooted(newrows, "new")
     symbols = {}
 
     def encode(tokens):
         return "/".join(str(symbols.setdefault(token, len(symbols))) for token in tokens)
 
     def arguments(rows):
+        require(len(rows) <= 256, "too many mount targets")
         return [arg for r in rows for arg in (encode(reversed(r.target)), encode(r.location()))]
 
     binary = os.environ.get("MOUNTTRACE_CORE", Path(__file__).resolve().parent / ".cache" / "locations")
-    call = subprocess.run([binary, *arguments(before), "--", *arguments(after)],
+    roots = [encode(reversed(oldroot)), encode(reversed(newroot))]
+    call = subprocess.run([binary, "subtree-v1", *roots, *arguments(before), "--", *arguments(after)],
                           capture_output=True, text=True, timeout=12)
     if call.returncode == 0 and call.stdout == "same\n":
         return None
-    changed = re.fullmatch(r"changed ([0-9]+)\n", call.stdout)
-    require(call.returncode == 1 and changed, "checker failed")
-    index = int(changed[1])
-    require(index < len(before) + len(after), "bad witness")
-    target = (before + after)[index].target
-    old = covering(before, target).at(target)
-    new = covering(after, target).at(target)
+    require(call.returncode == 1 and call.stdout.startswith("changed "), "checker failed")
+    ids = read_json(call.stdout[8:])
+    names = list(symbols)
+    require(isinstance(ids, list) and all(type(i) is int and 0 <= i < len(names) for i in ids),
+            "invalid witness")
+    suffix = tuple(names[i] for i in reversed(ids))
+    require(all(isinstance(c, str) for c in suffix), "invalid path id")
+    old = covering(before, oldroot + suffix).at(oldroot + suffix)
+    new = covering(after, newroot + suffix).at(newroot + suffix)
     require(old.location() != new.location(), "witness disagrees with plan")
-    return target, old, new
+    return suffix, old, new
 
 
 def volume(target, name, offset, key, driver, options):

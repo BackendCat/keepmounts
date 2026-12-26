@@ -1,7 +1,7 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
-use mounts::{Mount, resolve, same};
+use mounts::{Mount, resolve, same, scope};
 use std::env;
 
 fn main() -> u8 {
@@ -11,14 +11,12 @@ fn main() -> u8 {
         return 0;
     }
 
-    let mut index = 0;
     for rows in [&before, &after] {
         for (target, _) in rows {
             if resolve(&before, target) != resolve(&after, target) {
-                println!("changed {index}");
+                println!("changed {:?}", target);
                 return 1;
             }
-            index += 1;
         }
     }
     2
@@ -30,6 +28,9 @@ fn read() -> Option<(Vec<Mount>, Vec<Mount>)> {
     let mut after = Vec::new();
     let mut second = false;
     let mut args = env::try_args().ok()?.skip(1);
+    if args.next()? != "subtree-v1" { return None; }
+    let old = components(&args.next()?)?;
+    let new = components(&args.next()?)?;
     while let Some(target) = args.next() {
         if target == "--" {
             if second || before.is_empty() { return None; }
@@ -48,7 +49,7 @@ fn read() -> Option<(Vec<Mount>, Vec<Mount>)> {
         rows.push((path, place));
     }
     if after.is_empty() { return None; }
-    Some((before, after))
+    Some((scope(&before, &old), scope(&after, &new)))
 }
 
 fn components(text: &str) -> Option<Vec<u32>> {

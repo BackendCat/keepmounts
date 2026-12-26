@@ -2,12 +2,11 @@
 """Preview replacement. Never runs up."""
 import argparse
 import json
-import os
 import subprocess
 import sys
 
 from storage import (Unknown, compare, covering, identifier, live_rows, parts, path_text,
-                     planned_rows, read_json, require, scope)
+                     planned_rows, read_json, require, relevant)
 
 
 def docker(*args):
@@ -108,9 +107,9 @@ def repair(old, new, source, target, oldroot, newroot):
 
 
 def report(oldrows, newrows, oldroot, newroot, config, live=True):
-    before = scope(oldrows, oldroot, "old")
-    after = scope(newrows, newroot, "new")
-    witness = compare(before, after)
+    witness = compare(oldrows, newrows, oldroot, newroot)
+    before = relevant(oldrows, oldroot)
+    after = relevant(newrows, newroot)
     if live:
         verify_volumes(before, after, config)
     doubt = next((row.doubt for row in before + after if row.doubt), "")

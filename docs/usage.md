@@ -25,7 +25,7 @@ With `--root`, changes in the other folders of that service are not noticed. For
 |---|---|
 | 0 | Check passed. First-start notes can appear |
 | 78 | It stopped, and Compose was not started. The reason is on standard error |
-| 2 | An option of `keepmounts` itself is wrong. Compose was not started |
+| 2 | Unknown flag or missing argument. Invalid `SERVICE=VALUE` assignments give 78 |
 | any other | From Compose |
 
 A check can return 78 with just a service message. Once `up` starts, Compose sets the status.

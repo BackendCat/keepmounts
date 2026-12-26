@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 from os import stat
@@ -282,6 +283,15 @@ def report(current, old, new, requests, config, narrowed):
     return list(dict.fromkeys(issues))
 
 
+def keep_project(opts, previous):
+    flags = []
+    for i in range(0, len(opts.flags), 2):
+        if opts.flags[i] not in ("-p", "--project-name"):
+            flags.extend(opts.flags[i:i+2])
+    tail = opts.command[2 + len(opts.flags):]
+    return shlex.join(["keepmounts", "docker", "compose", "-p", previous, *flags, *tail])
+
+
 def check(config, key, service, opts):
     project = identifier(config["name"])
     count = service.get("deploy", {}).get("replicas", service.get("scale", 1))
@@ -329,7 +339,8 @@ def check(config, key, service, opts):
         if not previous_dir or previous_dir == future_dir:
             issues.extend(image_changes(current["Config"], image, old, new))
     if previous != project:
-        issues.insert(0, f"Project changed. Keep docker compose -p {previous} up -d to avoid two writers.")
+        issues.insert(0, "Project changed. Avoid two writers. Keep the old project name with\n  "
+                      + keep_project(opts, previous))
     return issues
 
 

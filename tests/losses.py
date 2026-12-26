@@ -92,7 +92,7 @@ def main(tool, archive, program=None):
             images.append(tag)
         run(tool, program)
     finally:
-        docker("container", "rm", "-f", CONTAINER, required=False)
+        docker("rm", "-fv", CONTAINER, required=False)
         for name in names:
             docker("volume", "rm", name, required=False)
         for image in images:

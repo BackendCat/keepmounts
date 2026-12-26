@@ -60,7 +60,7 @@ def execute(action, index, plan):
     try:
         return docker(*args, IMAGE, action, str(index)).stdout.strip()
     finally:
-        docker("container", "rm", name)
+        docker("rm", "-fv", name)
 
 
 def main(count, start=0):

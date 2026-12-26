@@ -62,7 +62,7 @@ def history(tool):
         mark("read", "first", "111111")
         mark("read", "second", "000000")
     finally:
-        docker("container", "rm", "-f", CONTAINER)
+        docker("rm", "-fv", CONTAINER)
 
 
 if __name__ == "__main__":

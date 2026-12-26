@@ -147,7 +147,7 @@ def trial(tool, app, raw, program=None):
         print(app, len(containers), sum(len(s["volumes"]) for s in config["services"].values()), flush=True)
     finally:
         for name in containers:
-            docker("container", "rm", "-f", name)
+            docker("rm", "-fv", name)
         for name in volumes:
             docker("volume", "rm", name)
 

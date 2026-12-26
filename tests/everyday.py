@@ -439,7 +439,7 @@ def slash_after_declared_path(p):
     try:
         docker("container", "commit", "-c", "VOLUME /d/", p.name + "-image", tag)
     finally:
-        docker("container", "rm", p.name + "-image")
+        docker("rm", "-fv", p.name + "-image")
     p.tags.append(tag)
     p.write(services={KEY: {**p.service(), "image": tag}})
     p.up()

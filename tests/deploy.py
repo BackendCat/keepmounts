@@ -87,7 +87,7 @@ def replace(tool, index, old, new):
         print(index, call.returncode, seen, flush=True)
         return call.returncode
     finally:
-        docker("container", "rm", "-f", container)
+        docker("rm", "-fv", container)
 
 
 def main(tool, count, start):
@@ -115,7 +115,7 @@ def main(tool, count, start):
                 docker("run", "--name", seed, "--pull", "never", "--network", "none",
                        "-v", name + ":/d", IMAGE, "seed", "0")
             finally:
-                docker("container", "rm", "-f", seed)
+                docker("rm", "-fv", seed)
 
         for index in range(start, count):
             if shutil.disk_usage(".").free < 5 * 1024**3:

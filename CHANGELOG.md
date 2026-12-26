@@ -3,7 +3,7 @@
 ## 0.2.0
 
 - On first start, say when PGDATA would use an anonymous volume, memory or the container filesystem. The note on standard error does not change the exit status, standard output or the command passed to Compose. It needs a local image.
-- Run release builds in parallel and compare the archives. Remove unnamed volumes in the after-down test too.
+- Run release builds in parallel and compare the archives. Remove unnamed volumes with their test containers.
 
 ## 0.1.0
 

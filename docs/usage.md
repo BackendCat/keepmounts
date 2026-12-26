@@ -50,7 +50,7 @@ Images put the database in different places. These are the settings of the publi
 | Image | `PGDATA` | Mount a volume at |
 |---|---|---|
 | `postgres`, `postgis/postgis`, `timescale/timescaledb`, `pgvector/pgvector`, up to 17 | `/var/lib/postgresql/data` | the same path |
-| the same images from 18 on | `/var/lib/postgresql/18/docker` | `/var/lib/postgresql` |
+| those images from 18 | `/var/lib/postgresql/<major>/docker` | `/var/lib/postgresql` |
 | `timescale/timescaledb-ha` | `/home/postgres/pgdata/data` | `/home/postgres/pgdata/data` |
 | `bitnami/postgresql` | not set | `/bitnami/postgresql`. There is no note for this image |
 

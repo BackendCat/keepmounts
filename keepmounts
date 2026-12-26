@@ -417,6 +417,8 @@ def first_pgdata(config, service, name, command):
 
 def check(config, key, service, opts):
     project = identifier(config["name"])
+    if key in opts.root:
+        roots(opts.root[key], {}, {}, {}, [])
     if service.get("provider"):
         return
     count = service.get("scale", service.get("deploy", {}).get("replicas", 1))

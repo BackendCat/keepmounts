@@ -105,6 +105,11 @@ class Preview(unittest.TestCase):
             other["Config"]["Image"] = image
             self.assertIn("old-worker", self.preview(78, extra=["--remove-orphans"]))
 
+    def test_first_start_checks_root(self):
+        self.old = None
+        for root in ("relative", "/old,relative", "/one,/two,/three"):
+            self.preview(78, "--root", "db=" + root)
+
     def test_many_volumes_of_an_image(self):
         self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
         self.old["Mounts"], self.old["HostConfig"] = [], {"Tmpfs": {"/tmp": ""}}

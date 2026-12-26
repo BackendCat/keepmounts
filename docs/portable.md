@@ -34,7 +34,7 @@ curl -fLO "$url/$file" &&
     --source-ref refs/tags/v0.2.4 \
     --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml &&
   tar -xzf "$file" &&
-  cd "$name" &&
+  cd "./$name" &&
   ./keepmounts --version
 ```
 

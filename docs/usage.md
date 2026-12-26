@@ -58,7 +58,7 @@ With 18, a volume at the old path `/var/lib/postgresql/data` misses the database
 
 The note takes `PGDATA` from the service, then from the local image. The deepest mount over that path counts. Memory (`tmpfs`) is lost at each stop. An unnamed volume stays when Compose replaces a container, but after `docker compose down` no container finds it again.
 
-There is no note if the image is not here yet or is due for a pull, with `--root` for the service, or if the mounts cannot be read. There is none either if the service has its own `entrypoint` or starts another command than `postgres`, such as a backup job from the same image. It cannot see where a program really writes.
+There is no note if the image is not here yet or is due for a pull, with `--root` for the service, or if the mounts cannot be read. A nonempty `entrypoint` or a command other than `postgres`, such as a backup job, also suppresses the note. It cannot see where a program really writes.
 
 ## After a stop
 

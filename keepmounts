@@ -521,6 +521,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
     except Unknown as error:
         print("keepmounts:", error, file=sys.stderr)
     except subprocess.TimeoutExpired as error:

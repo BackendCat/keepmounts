@@ -1,0 +1,95 @@
+#![targets("x86_64-linux")]
+#![total]
+
+pub type Mount = (Vec<u32>, Vec<u32>);
+
+/// Both plans use the same component and storage ids.
+pub fn same(before: &[Mount], after: &[Mount]) -> bool
+    ensures { result ≡ specs.same before.now after.now }
+{
+    agrees(before, after, &[])
+        && checks(before, after, before)
+        && checks(before, after, after)
+}
+
+fn checks(before: &[Mount], after: &[Mount], rows: &[Mount]) -> bool
+    ensures { result ≡ specs.checks before.now after.now rows.now }
+{
+    for row in rows {
+        if !agrees(before, after, &row.0) {
+            return false;
+        }
+    }
+    true
+}
+
+fn agrees(before: &[Mount], after: &[Mount], path: &[u32]) -> bool
+    ensures { result ≡ specs.agrees before.now after.now path.now }
+{
+    equal(&resolve(before, path), &resolve(after, path))
+}
+
+/// Targets run from leaf to root. Locations run from storage to leaf.
+pub fn resolve(rows: &[Mount], path: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.resolve rows.now path.now }
+{
+    let [name, parent @ ..] = path else {
+        return install(rows, path, Vec::new());
+    };
+    let mut inherited = resolve(rows, parent);
+    inherited.push(*name);
+    install(rows, path, inherited)
+}
+
+fn install(rows: &[Mount], path: &[u32], inherited: Vec<u32>) -> Vec<u32>
+    ensures { result ≡ specs.install rows.now path.now inherited }
+{
+    for row in rows {
+        if equal(&row.0, path) {
+            return location(&row.1);
+        }
+    }
+    inherited
+}
+
+fn location(place: &[u32]) -> Vec<u32>
+    ensures { result ≡ place.now }
+{
+    let mut copy = Vec::new();
+    for &name in place {
+        copy.push(name);
+    }
+    copy
+}
+
+fn equal(a: &[u32], b: &[u32]) -> bool
+    ensures { result ≡ specs.equal a.now b.now }
+{
+    let [x, xs @ ..] = a else { return b.is_empty(); };
+    let [y, ys @ ..] = b else { return false; };
+    *x == *y && equal(xs, ys)
+}
+
+#[test]
+fn added_and_removed_shadow() {
+    let old = [(vec![], vec![1])];
+    let new = [(vec![], vec![1]), (vec![3, 2], vec![4])];
+    assert!(!same(&old, &new));
+    assert!(!same(&new, &old));
+    assert_eq!(resolve(&new, &[5, 3, 2]), vec![4, 5]);
+    assert_eq!(resolve(&new, &[5, 2]), vec![1, 2, 5]);
+}
+
+#[test]
+fn remount_at_the_inherited_location() {
+    let wide = [(vec![], vec![7, 1])];
+    let narrow = [(vec![2], vec![7, 1, 2]), (vec![], vec![7, 1])];
+    assert!(same(&wide, &narrow));
+}
+
+#[test]
+fn offset_matters() {
+    let blue = [(vec![], vec![1, 2])];
+    let green = [(vec![], vec![1, 3])];
+    assert!(!same(&blue, &green));
+}

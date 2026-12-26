@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, length, ℕ, ◌++◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from Rattle.mounts.crate.given use checks-given, install-given, location-given
+from Rattle.mounts.specs use Path, Plan, checks as tests, install as mounted
+
+abbrev pub equal-size : RefValue Path → RefValue Path → ℕ
+equal-size a b = length a.now
+
+abbrev pub resolve-size : RefValue Plan → RefValue Path → ℕ
+resolve-size rows p = length p.now
+
+abbrev pub checks {𝓁} : checks-given {𝓁, _}
+checks = record {
+  loop-row = λ now. tests now.before.now now.after.now now.row-iterator
+    ≡ tests now.before.now now.after.now now.rows.now;
+}
+
+abbrev pub install {𝓁} : install-given {𝓁, _}
+install = record {
+  loop-row = λ now. mounted now.row-iterator now.path.now now.inherited
+    ≡ mounted now.rows.now now.path.now now.inherited;
+}
+
+abbrev pub location {𝓁} : location-given {𝓁, _}
+location = record {
+  loop-name = λ now. now.copy ++ now.name-iterator ≡ now.place.now;
+}

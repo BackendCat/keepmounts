@@ -7,6 +7,7 @@ mkdir image pairs deployments losses layouts
 gcc -static -Os -Wall -Werror -s "$tests/marker.c" -o image/marker
 tar -C image -cf image.tar .
 archive=$PWD/image.tar
+TEST_KEEPMOUNTS="$tool" python3 "$tests/test_command.py"
 image_name=
 cleanup() {
   if [[ -n $image_name ]]; then
@@ -30,7 +31,7 @@ import_marker night-mounts-judge:v1
   cd pairs
   python3 "$tests/judge.py" 500 > seen.jsonl
   test "$(wc -l < seen.jsonl)" = 500
-  PYTHONPATH="$tests/.." python3 "$tests/replay.py" < seen.jsonl
+  PYTHONPATH="$tool" python3 "$tests/replay.py" < seen.jsonl
 )
 cleanup
 image_name=

@@ -62,3 +62,7 @@ class Command(unittest.TestCase):
             self.assertEqual(forced.returncode, 37)
             self.assertIn("Project changed", forced.stderr)
             self.assertEqual(json.loads(executed.read_text()), changed[3:])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,7 @@ import shlex
 import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 PROGRAM = Path(os.environ.get("TEST_KEEPMOUNTS", Path(__file__).resolve().parents[1] / "keepmounts"))
@@ -79,6 +80,23 @@ class Command(unittest.TestCase):
             self.assertEqual(forced.returncode, 37)
             self.assertIn("is from the project old", forced.stderr)
             self.assertEqual(json.loads(executed.read_text()), changed[3:])
+
+    def test_interrupt_ends_the_loop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            docker = Path(tmp, "docker")
+            docker.write_text("#!/bin/sh\necho >> asked\nexec sleep 9\n")
+            docker.chmod(0o755)
+            loop = 'for project in one two; do "$0" docker compose up; done; echo went on'
+            with subprocess.Popen(["env", "--default-signal=INT", "bash", "-c", loop, PROGRAM], cwd=tmp, text=True,
+                                  env=dict(os.environ, PATH=tmp + ":/usr/bin:/bin"), start_new_session=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as shell:
+                while not Path(tmp, "asked").exists():
+                    self.assertIsNone(shell.poll())
+                    time.sleep(0.05)
+                os.killpg(shell.pid, signal.SIGINT)
+                out, _ = shell.communicate(timeout=15)
+            self.assertEqual((shell.returncode, out), (-signal.SIGINT, ""))
+            self.assertEqual(Path(tmp, "asked").read_text(), "\n")
 
 
 if __name__ == "__main__":

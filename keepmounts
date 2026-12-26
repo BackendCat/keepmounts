@@ -372,10 +372,18 @@ def local_image(service, name, command):
     return image["Config"] or {}
 
 
+def starts_postgres(service, image):
+    """An image for backups or migrations often comes from a Postgres image. It keeps PGDATA, but has no database."""
+    words = service.get("command") or image.get("Cmd") or [""]
+    return not service.get("entrypoint") and (os.path.basename(words[0]) == "postgres" or words[0].startswith("-"))
+
+
 def first_pgdata(config, service, name, command):
     """Best effort only. A first start can still build or pull a missing image."""
     try:
         image = local_image(service, name, command)
+        if not starts_postgres(service, image):
+            return
         path = (service.get("environment") or {}).get("PGDATA", pgdata(image))
         if not path:
             return
@@ -519,10 +527,11 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # The signal itself has to end the process. After an exit status, even 130, a loop in a script goes on.
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
     try:
         sys.exit(main(sys.argv[1:]))
-    except KeyboardInterrupt:
-        sys.exit(130)
     except Unknown as error:
         print("keepmounts:", error, file=sys.stderr)
     except subprocess.TimeoutExpired as error:

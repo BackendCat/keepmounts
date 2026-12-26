@@ -26,7 +26,7 @@ class Preview(unittest.TestCase):
             {"type": "volume", "target": "/data", "source": "store"}]}
         self.config = {"name": "night-mounts-test", "services": {"db": self.service},
                        "volumes": {"store": {"name": "night-mounts-disk"}}}
-        self.image = {"Config": {"Env": ["PGDATA=/data/db"], "Volumes": {}}}
+        self.image = {"Config": {"Env": ["PGDATA=/data/db"], "Volumes": {}, "Cmd": ["postgres"]}}
         self.old = {"Name": "/night-mounts-test-db-1", "Id": "f00", "State": {"Running": True, "Pid": 123},
                     "Config": {"Env": ["PGDATA=/data/db"], "Image": "sample:v1", "Labels": {
                         "com.docker.compose.service": "db",
@@ -105,12 +105,25 @@ class Preview(unittest.TestCase):
         self.image["Config"]["Env"] = []
         self.preview(0)
 
+    def test_first_pgdata_only_where_postgres_starts(self):
+        self.old = None
+        self.service["volumes"] = []
+        for command, entrypoint, noted in [
+                (None, None, True), (["postgres", "-c", "fsync=off"], None, True), (["-c", "fsync=off"], None, True),
+                (["/usr/lib/postgresql/17/bin/postgres"], None, True),
+                (["pg_dump", "-h", "db", "-U", "postgres"], None, False), (None, ["/bin/sh", "-c", "psql"], False)]:
+            self.service.update(command=command, entrypoint=entrypoint)
+            self.assertEqual("PGDATA" in self.preview(0, note=noted), noted, command)
+        self.service.update(command=None, entrypoint=None)
+        self.image["Config"]["Cmd"] = ["/init.sh"]
+        self.preview(0)
+
     def test_first_pgdata_needs_a_local_image(self):
         self.old = None
         self.service["volumes"] = []
         self.image = None
         self.preview(0)
-        self.image = {"Config": {"Env": ["PGDATA=/db"]}}
+        self.image = {"Config": {"Env": ["PGDATA=/db"], "Cmd": ["postgres"]}}
         self.preview(0, extra=["--pull", "always"])
         code, execute, text = self.run_command()
         self.assertIn("PGDATA /db", text)

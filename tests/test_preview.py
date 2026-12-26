@@ -103,6 +103,32 @@ class Preview(unittest.TestCase):
         del self.old["Mounts"]
         self.preview(2)
 
+    def test_latest_is_not_a_stable_preview(self):
+        self.service["image"] = "sample:latest"
+        self.preview(2)
+        self.service["pull_policy"] = "never"
+        self.preview(0)
+
+    def test_wrong_replica(self):
+        self.old["Config"]["Labels"]["com.docker.compose.container-number"] = "2"
+        self.preview(2)
+
+    def test_unrelated_parent_is_not_a_repair(self):
+        self.service["volumes"] = [{"type": "tmpfs", "target": "/data/db"}]
+        self.assertNotIn("remove the overlay", self.preview(1))
+
+    def test_singleton_repair_key(self):
+        self.config["volumes"]["recovered"] = {"name": "taken"}
+        self.service["volumes"] = []
+        self.assertIn("recovered2", self.preview(1))
+
+    def test_malformed_engine_rows(self):
+        self.old["HostConfig"]["Mounts"] = [{"Target": "/data", "Type": "bind"}]
+        self.preview(2)
+
+    def test_implicit_mount(self):
+        self.preview(2, "--root", "db=/etc")
+
     def test_bad_inputs(self):
         with self.assertRaises(Unknown):
             read_json('{"x":{"source":"a","source":"b"}}')

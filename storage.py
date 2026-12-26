@@ -134,8 +134,11 @@ def live_rows(container):
     for m in container["Mounts"]:
         target = parts(m["Destination"])
         kind = m["Type"]
+        described = detail.get(target, {})
+        require(described.get("Type", kind) == kind, "conflicting live mount types")
         if kind == "volume":
-            opts = detail.get(target, {}).get("VolumeOptions") or {}
+            require(described.get("Source") in (None, "", m["Name"]), "conflicting volume names")
+            opts = described.get("VolumeOptions") or {}
             offset = opts.get("Subpath", m.get("Subpath", ""))
             require(offset == m.get("Subpath", offset), "conflicting subpaths")
             row = volume(target, m["Name"], offset, "", m["Driver"], None)
@@ -191,7 +194,9 @@ def planned_rows(config, service, image, inherited):
     for item in service.get("tmpfs", []):
         rows.append(Mount(parts(item.split(":", 1)[0]), "tmpfs", "fresh"))
     entries = table(rows)
-    for path in image.get("Volumes") or {}:
+    volumes = image.get("Volumes") or {}
+    require(isinstance(volumes, dict), "invalid image volume list")
+    for path in volumes:
         target = parts(path)
         entries.setdefault(target, anonymous(target))
     return list(entries.values())

@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 
-from storage import (Unknown, compare, covering, identifier, live_rows, parts, path_text,
+from storage import (Unknown, below, compare, covering, identifier, live_rows, parts, path_text,
                      planned_rows, read_json, require, relevant)
 
 
@@ -85,33 +85,47 @@ def verify_volumes(before, after, config):
             checked.add(row.name)
 
 
-def repair(old, new, source, target, oldroot, newroot):
+def yaml(value):
+    return json.dumps(value).replace("$", "$$")
+
+
+def repair(source, target, oldroot, newroot, newrows, path, config):
     if oldroot != newroot:
-        return "check image migration before changing the data directory"
-    if target and target.target != source.target and len(target.target) > len(source.target):
-        return "remove the overlay at " + path_text(target.target) + " if unintended"
+        return "the image migration procedure before changing the data directory"
+    if target and len(target.target) > len(source.target):
+        parent = covering([row for row in newrows if row != target], path)
+        if parent and parent.at(path).location() == source.at(path).location():
+            return "remove the overlay at " + path_text(target.target) + " if unintended"
+        return "both the parent and the overlay at " + path_text(target.target)
     if source.kind == "bind":
-        return "restore service mount " + json.dumps(path_text(source.offset) + ":" + path_text(source.target))
+        return "restore service mount " + yaml({
+            "type": "bind", "source": path_text(source.offset), "target": path_text(source.target),
+            "bind": {"create_host_path": False},
+        })
     if source.kind != "volume":
         return "preserve the old container and export its data"
     if target and target.kind == "volume" and target.target == source.target:
         if target.name == source.name and target.key:
-            return "restore volume: {subpath: " + json.dumps("/".join(source.offset)) + "}" if source.offset else "remove volume.subpath"
+            return "restore volume: {subpath: " + yaml("/".join(source.offset)) + "}" if source.offset else "remove volume.subpath"
         if target.key and source.offset == target.offset:
             return "volumes: {" + json.dumps(target.key) + ": {external: true, name: " + json.dumps(source.name) + "}}"
-    line = {"type": "volume", "source": "recovered", "target": path_text(source.target)}
+    key = "recovered"
+    number = 1
+    while key in config.get("volumes", {}):
+        number += 1
+        key = "recovered" + str(number)
+    line = {"type": "volume", "source": key, "target": path_text(source.target)}
     if source.offset:
         line["volume"] = {"subpath": "/".join(source.offset)}
-    return ("volumes: {recovered: {external: true, name: " + json.dumps(source.name)
-            + "}} and service mount " + json.dumps(line))
+    return ("volumes: {" + key + ": {external: true, name: " + json.dumps(source.name)
+            + "}} and service mount " + yaml(line))
 
 
-def report(oldrows, newrows, oldroot, newroot, config, live=True):
+def report(oldrows, newrows, oldroot, newroot, config):
     witness = compare(oldrows, newrows, oldroot, newroot)
     before = relevant(oldrows, oldroot)
     after = relevant(newrows, newroot)
-    if live:
-        verify_volumes(before, after, config)
+    verify_volumes(before, after, config)
     doubt = next((row.doubt for row in before + after if row.doubt), "")
     if not witness:
         if doubt:
@@ -122,7 +136,7 @@ def report(oldrows, newrows, oldroot, newroot, config, live=True):
     newpath = newroot + path
     source = covering(oldrows, oldpath) or old
     target = covering(newrows, newpath)
-    advice = repair(old, new, source, target, oldroot, newroot)
+    advice = repair(source, target, oldroot, newroot, newrows, newpath, config)
     change = f"{path_text(oldpath)} -> {path_text(newpath)}"
     issue = "fresh tmpfs" if new.kind == "tmpfs" else "may start empty"
     warning = f"{issue} at {change}, was {old.show()}, now {new.show()}, last write unknown"
@@ -144,14 +158,29 @@ def check(config, key, service, renew, predecessor, explicit):
     labels = current["Config"].get("Labels") or {}
     require(labels.get("com.docker.compose.service") == key, "wrong service label")
     require(current["State"]["Running"], "predecessor is not running")
+    require(labels.get("com.docker.compose.container-number", "1") == "1"
+            and labels.get("com.docker.compose.oneoff", "false").lower() == "false", "wrong replica")
     same_project = labels.get("com.docker.compose.project") == project
     require(not service.get("build") and service.get("image"), "need a built, locally available image")
     require(service.get("pull_policy") in (None, "never", "missing", "if_not_present"),
             "image may change before creation")
-    image = inspect("image", service["image"])["Config"]
+    ref = service["image"]
+    tag = ref.rsplit("/", 1)[-1]
+    require(service.get("pull_policy") == "never" or "@" in ref or (":" in tag and not tag.endswith(":latest")),
+            "latest may be pulled, pin the intended image")
+    require(not service.get("platform"), "platform-specific image lookup needed")
+    image = inspect("image", ref)["Config"]
     oldroot, newroot = roots(explicit, current["Config"], service, image)
+    implicit = ("/dev", "/proc", "/sys", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf")
+    for root in (oldroot, newroot):
+        for path in implicit:
+            require(not below(root, parts(path)) and not below(parts(path), root), "engine-managed mount")
     old = live_rows(current)
     inherited = old if same_project and not renew else []
+    for entry in service.get("volumes", []):
+        if entry.get("type") == "tmpfs":
+            require(not any(r.target == parts(entry["target"]) and r.kind != "tmpfs" for r in inherited),
+                    "check inheritance at the tmpfs target")
     new = planned_rows(config, service, image, inherited)
     code, line = report(old, new, oldroot, newroot, config)
     if not same_project:
@@ -163,7 +192,7 @@ def main(argv):
     flags, selected, renew, previous, explicit = settings(argv)
     version = docker("compose", "version", "--short").decode().strip().lstrip("v")
     require(version.startswith("5.8."), "inheritance model requires Compose 5.8")
-    config = read_json(docker("compose", *flags, "config", "--format", "json"))
+    config = read_json(docker("compose", *flags, "config", "--format", "json", *selected))
     services = config["services"]
     require(services and set(selected + list(previous) + list(explicit)) <= services.keys(), "unknown service")
     status = 0
@@ -171,6 +200,8 @@ def main(argv):
         identifier(key)
         try:
             code, message = check(config, key, service, renew, previous.get(key), explicit.get(key))
+        except (OSError, subprocess.TimeoutExpired):
+            code, message = 2, "unknown, Docker or the checker is unavailable"
         except Unknown as error:
             code, message = 2, "unknown, " + str(error)
         except (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError):

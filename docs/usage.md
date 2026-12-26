@@ -9,7 +9,7 @@
 | Option | What it does |
 |---|---|
 | `--check` | Only looks. It never starts anything |
-| `--override` | Prints the reasons and starts anyway |
+| `--override` | Accepts service warnings only |
 | `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
 | `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
 | `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
@@ -32,7 +32,7 @@ A check can return 78 with just a service message. Once `up` starts, Compose set
 
 ## Options of Compose
 
-All options before `up` work, and all options of `up` except these:
+Pass Boolean flags without `=`. These options can stop the check.
 
 - `--build`. Build first. With a container to compare, use `--no-build` for `pull_policy: build`.
 - On updates, `--pull always` and scheduled pulls. Run `docker compose pull` first, then `up --pull never`. First starts can bypass these policy and mount count checks.

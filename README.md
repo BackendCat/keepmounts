@@ -68,7 +68,7 @@ A refusal gives 78 and leaves that project alone. The loop tries the remaining p
 
 - `keepmounts --check docker compose up -d` only looks. It never starts anything.
 - `keepmounts --override docker compose up -d` prints the reasons and starts anyway. Use it by hand, for a change that you want, and never in a script.
-- At the first start of a service there is nothing to compare. It prints which volumes and folders will be new, and starts.
+- First starts can list new non-external named volumes and missing bind paths. Anonymous volumes can go unlisted.
 
 Before you load data into a new Postgres, run `docker compose pull` and `keepmounts --check docker compose up`. A note tells you if the database would not be on your volume, for example with PostgreSQL 18 and a volume at the path of 17. It does not stop the start. [Where the images keep their data](docs/usage.md#first-start).
 

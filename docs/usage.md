@@ -92,7 +92,7 @@ These are not noticed:
 
 - another user in the container who may not read the old files;
 - a data folder set in a way that Docker does not know, such as a line in the configuration of the application, or a variable other than `PGDATA`;
-- a renamed project whose old containers are already gone. The first start then prints which volumes will be new;
+- a renamed project whose old containers are gone. First starts list new non-external named volumes and missing binds;
 - a replaced folder, or a missing disk below an empty mount point, unless you run it as root.
 
 It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. It writes no file. Its messages have the names of services, volumes and paths, so do not post them without a look.

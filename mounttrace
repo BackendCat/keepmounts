@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Preview replacement. Never runs up."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+from storage import (Unknown, compare, covering, identifier, live_rows, parts, path_text,
+                     planned_rows, read_json, require, scope)
+
+
+def docker(*args):
+    call = subprocess.run(["docker", *args], capture_output=True, timeout=30)
+    require(call.returncode == 0, f"docker {args[0]} {args[1]} failed")
+    return call.stdout
+
+
+def inspect(kind, name):
+    return read_json(docker(kind, "inspect", "--", name))[0]
+
+
+def settings(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER")
+    parser.add_argument("--root", action="append", default=[], metavar="SERVICE=/OLD[,/NEW]")
+    parser.add_argument("--after-down", action="store_true", help="model down followed by up")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    opts = parser.parse_args(argv)
+    args = opts.command
+    require(args[:2] == ["docker", "compose"], "expected docker compose [options] up")
+    flags = []
+    i = 2
+    while i < len(args) and args[i] != "up":
+        require(args[i] in ("-p", "--project-name", "-f", "--file", "--project-directory",
+                            "--env-file", "--profile") and i + 1 < len(args), "unsupported Compose option")
+        flags.extend(args[i:i+2])
+        i += 2
+    require(i < len(args), "expected up")
+    renew = opts.after_down
+    services = []
+    for arg in args[i+1:]:
+        if arg in ("--renew-anon-volumes", "-V"):
+            renew = True
+        elif arg not in ("-d", "--detach", "--force-recreate", "--no-build", "--wait"):
+            services.append(identifier(arg))
+    return flags, services, renew, assignments(opts.old), assignments(opts.root)
+
+
+def assignments(values):
+    pairs = {}
+    for value in values:
+        key, sep, item = value.partition("=")
+        require(sep and item and key not in pairs, "expected distinct SERVICE=VALUE options")
+        pairs[identifier(key)] = item
+    return pairs
+
+
+def pgdata(config):
+    paths = [e[7:] for e in config.get("Env") or [] if e.startswith("PGDATA=")]
+    require(len(paths) <= 1, "ambiguous PGDATA")
+    return paths[0] if paths else None
+
+
+def roots(explicit, old, service, image):
+    if explicit:
+        paths = explicit.split(",")
+        require(len(paths) in (1, 2), "expected /OLD or /OLD,/NEW")
+        return parts(paths[0]), parts(paths[-1])
+    previous = pgdata(old)
+    future = service.get("environment", {}).get("PGDATA", pgdata(image))
+    require(previous and future, "set --root for this service")
+    return parts(previous), parts(future)
+
+
+def verify_volumes(before, after, config):
+    checked = set()
+    for row in before + after:
+        if row.kind != "volume" or row.name in checked:
+            continue
+        external = row.key and config["volumes"][row.key].get("external")
+        if row in before or external:
+            info = inspect("volume", row.name)
+            require(info["Name"] == row.name and info["Driver"] == "local" and not info.get("Options"),
+                    "volume driver or options need inspection")
+            checked.add(row.name)
+
+
+def repair(old, new, source, target, oldroot, newroot):
+    if oldroot != newroot:
+        return "check image migration before changing the data directory"
+    if target and target.target != source.target and len(target.target) > len(source.target):
+        return "remove the overlay at " + path_text(target.target) + " if unintended"
+    if source.kind == "bind":
+        return "restore service mount " + json.dumps(path_text(source.offset) + ":" + path_text(source.target))
+    if source.kind != "volume":
+        return "preserve the old container and export its data"
+    if target and target.kind == "volume" and target.target == source.target:
+        if target.name == source.name and target.key:
+            return "restore volume: {subpath: " + json.dumps("/".join(source.offset)) + "}" if source.offset else "remove volume.subpath"
+        if target.key and source.offset == target.offset:
+            return "volumes: {" + json.dumps(target.key) + ": {external: true, name: " + json.dumps(source.name) + "}}"
+    line = {"type": "volume", "source": "recovered", "target": path_text(source.target)}
+    if source.offset:
+        line["volume"] = {"subpath": "/".join(source.offset)}
+    return ("volumes: {recovered: {external: true, name: " + json.dumps(source.name)
+            + "}} and service mount " + json.dumps(line))
+
+
+def report(oldrows, newrows, oldroot, newroot, config, live=True):
+    before = scope(oldrows, oldroot, "old")
+    after = scope(newrows, newroot, "new")
+    witness = compare(before, after)
+    if live:
+        verify_volumes(before, after, config)
+    doubt = next((row.doubt for row in before + after if row.doubt), "")
+    if not witness:
+        if doubt:
+            return 2, "same declared paths, " + doubt
+        return 0, "the same storage at " + path_text(newroot) + " (mount mapping)"
+    path, old, new = witness
+    oldpath = oldroot + path
+    newpath = newroot + path
+    source = covering(oldrows, oldpath) or old
+    target = covering(newrows, newpath)
+    advice = repair(old, new, source, target, oldroot, newroot)
+    change = f"{path_text(oldpath)} -> {path_text(newpath)}"
+    issue = "fresh tmpfs" if new.kind == "tmpfs" else "may start empty"
+    warning = f"{issue} at {change}, was {old.show()}, now {new.show()}, last write unknown"
+    if doubt:
+        warning += ", " + doubt
+    return (2 if doubt else 1), warning + ". Review " + advice
+
+
+def check(config, key, service, renew, predecessor, explicit):
+    project = identifier(config["name"])
+    count = service.get("deploy", {}).get("replicas", service.get("scale", 1))
+    require(count == 1, "select one replica")
+    container = identifier(predecessor or service.get("container_name") or f"{project}-{key}-1")
+    try:
+        current = inspect("container", container)
+    except Unknown:
+        raise Unknown(f"cannot inspect {container}, set --from {key}=OLD_CONTAINER") from None
+    require(current["Name"] == "/" + container, "container name mismatch")
+    labels = current["Config"].get("Labels") or {}
+    require(labels.get("com.docker.compose.service") == key, "wrong service label")
+    require(current["State"]["Running"], "predecessor is not running")
+    same_project = labels.get("com.docker.compose.project") == project
+    require(not service.get("build") and service.get("image"), "need a built, locally available image")
+    require(service.get("pull_policy") in (None, "never", "missing", "if_not_present"),
+            "image may change before creation")
+    image = inspect("image", service["image"])["Config"]
+    oldroot, newroot = roots(explicit, current["Config"], service, image)
+    old = live_rows(current)
+    inherited = old if same_project and not renew else []
+    new = planned_rows(config, service, image, inherited)
+    code, line = report(old, new, oldroot, newroot, config)
+    if not same_project:
+        return max(1, code), line + ". Project changed, avoid concurrent writers"
+    return code, line
+
+
+def main(argv):
+    flags, selected, renew, previous, explicit = settings(argv)
+    version = docker("compose", "version", "--short").decode().strip().lstrip("v")
+    require(version.startswith("5.8."), "inheritance model requires Compose 5.8")
+    config = read_json(docker("compose", *flags, "config", "--format", "json"))
+    services = config["services"]
+    require(services and set(selected + list(previous) + list(explicit)) <= services.keys(), "unknown service")
+    status = 0
+    for key, service in services.items():
+        identifier(key)
+        try:
+            code, message = check(config, key, service, renew, previous.get(key), explicit.get(key))
+        except Unknown as error:
+            code, message = 2, "unknown, " + str(error)
+        except (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError):
+            code, message = 2, "unknown, invalid Docker metadata"
+        print(key + "  " + message)
+        status = max(status, code)
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Unknown as error:
+        print("unknown, " + str(error), file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired):
+        print("unknown, Docker or the checker is unavailable", file=sys.stderr)
+    except (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError):
+        print("unknown, invalid input", file=sys.stderr)
+    sys.exit(2)

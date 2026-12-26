@@ -43,11 +43,22 @@ An image with the tag `latest` needs nothing special. `up` does not pull an imag
 
 ## First start
 
-After a pull or build, run `keepmounts --check docker compose up`. For example, with PostgreSQL 18 the image may put the database under `/var/lib/postgresql/18/docker`. A volume at `/var/lib/postgresql/data` misses it. An image can also refuse to start with that layout. Check the [image guide](https://hub.docker.com/_/postgres). For a new database mount the intended named volume or host folder at the recommended path. For an existing one, save the old data and follow the upgrade guide first.
+Before you load data into a new database, pull or build the image and run `keepmounts --check docker compose up`. If the service starts Postgres and its data folder is on no named volume or host folder, a note on standard error says so. The note does not change the exit status and does not stop the start.
 
-The note uses the service's PGDATA setting if present, then the local image's. The deepest mount on that path wins. A tmpfs can lose files even on a restart. Compose normally keeps an anonymous volume on recreation but cannot reattach it by name after down. A disposable database can be intentional, so the note goes to standard error and leaves the status alone.
+Images put the database in different places. These are the settings of the public images on 26 December 2026:
 
-This extra check is best effort. There is no comparison without an earlier container. It skips a service narrowed with `--root`, a missing or unreadable image, an image due for a pull, and layouts it cannot read. It assumes an absolute PGDATA and cannot see where an application actually writes.
+| Image | `PGDATA` | Mount a volume at |
+|---|---|---|
+| `postgres`, `postgis/postgis`, `timescale/timescaledb`, `pgvector/pgvector`, up to 17 | `/var/lib/postgresql/data` | the same path |
+| the same images from 18 on | `/var/lib/postgresql/18/docker` | `/var/lib/postgresql` |
+| `timescale/timescaledb-ha` | `/home/postgres/pgdata/data` | `/home/postgres/pgdata/data` |
+| `bitnami/postgresql` | not set | `/bitnami/postgresql`. There is no note for this image |
+
+With 18, a volume at the old path `/var/lib/postgresql/data` misses the database, and the image may refuse to start. For a database that exists already, save it and follow the [guide of the image](https://hub.docker.com/_/postgres) first.
+
+The note takes `PGDATA` from the service, then from the local image. The deepest mount over that path counts. Memory (`tmpfs`) is lost at each stop. An unnamed volume stays when Compose replaces a container, but after `docker compose down` no container finds it again.
+
+There is no note if the image is not here yet or is due for a pull, with `--root` for the service, or if the mounts cannot be read. There is none either if the service has its own `entrypoint` or starts another command than `postgres`, such as a backup job from the same image. It cannot see where a program really writes.
 
 ## After a stop
 

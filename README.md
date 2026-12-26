@@ -60,7 +60,7 @@ If nothing is wrong, `keepmounts` prints nothing and Compose takes its place, wi
 - `keepmounts --override docker compose up -d` prints the reasons and starts anyway. Use it by hand, for a change that you want, and never in a script.
 - At the first start of a service there is nothing to compare. It prints which volumes and folders will be new, and starts.
 
-On a first start, check standard error before loading a database. With the image already local, `keepmounts --check docker compose up` can tell you that `PGDATA` would use an anonymous volume, memory or the container filesystem. A named volume at the wrong path does not protect it. This note alone does not block a start. [How to check the path](docs/usage.md#first-start).
+Before you load data into a new Postgres, run `docker compose pull` and `keepmounts --check docker compose up`. A note tells you if the database would not be on your volume, for example with PostgreSQL 18 and a volume at the path of 17. It does not stop the start. [Where the images keep their data](docs/usage.md#first-start).
 
 Do not run `docker compose down` before `up` in a script. It removes the containers, and they are the record of where the data was.
 

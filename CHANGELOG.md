@@ -2,8 +2,8 @@
 
 ## 0.2.0
 
-- On first start, say when PGDATA would use an anonymous volume, memory or the container filesystem. The note on standard error does not change the exit status, standard output or the command passed to Compose. It needs a local image.
-- Run release builds in parallel and compare the archives. Remove unnamed volumes with their test containers.
+- On the first start of Postgres, say when its data folder (`PGDATA`) is on no named volume or host folder. It needs the image to be here. The note goes to standard error and changes neither the exit status nor the command for Compose.
+- Ctrl-C during the check prints no traceback. As before, it also ends a loop around the command.
 
 ## 0.1.0
 

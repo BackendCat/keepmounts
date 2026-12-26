@@ -15,7 +15,7 @@ A program that stops everything would keep most of these promises. So the page a
 | A new image that keeps its data in another `VOLUME` or `PGDATA` stops it | tests, with the declarations of 34 public images | `tests/updates.py`, `tests/losses.py` |
 | A new mount over a part of the old data stops it | proof, and tests for reading the mounts | `subtree`, `tests/losses.py` child |
 | With the right to look into the container, a folder that was replaced under the same name stops it | tests | `tests/everyday.py` folder_replaced |
-| On first start it notes PGDATA in an anonymous volume, tmpfs or the container layer when the local image and layout are understood | tests | `test_preview.py` first_pgdata cases, [limits](usage.md#first-start) |
+| On the first start of a service that runs `postgres`, it notes a `PGDATA` in an unnamed volume, in memory or in the container itself. A backup job from the same image gets no note | tests | `test_preview.py` first_pgdata cases, [limits](usage.md#first-start) |
 | Without a container to compare with, it says which storage will be new | tests | `tests/everyday.py` first_start, after_down |
 
 ## Start what is fine
@@ -24,6 +24,7 @@ A program that stops everything would keep most of these promises. So the page a
 |---|---|---|
 | An update that keeps the storage passes without a word | tests, 65 services with the declarations of 34 public images | `tests/updates.py` |
 | It passes for stopped and crashed services, replicas, profiles, several files, `include`, secrets, built images and a project folder that moved | tests, with Compose 2.17.3 (which has no `include`), 2.40.3, 5.0.2 and 5.8.0 | `tests/everyday.py` |
+| Ctrl-C during the check ends a loop in a script too, so the next project is not started | tests | `test_interrupt_ends_the_loop` |
 | Compose gets the same arguments, and takes the place of the process, so signals and the exit status are its own | tests | `tests/test_command.py` |
 
 ## Do no harm

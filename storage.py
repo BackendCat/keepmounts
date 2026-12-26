@@ -217,7 +217,9 @@ def planned_rows(config, service, image, inherited):
 
     def anonymous(target):
         old = previous.get(target)
-        if old and old.kind in ("volume", "bind"):
+        if old and old.kind == "tmpfs":
+            return old
+        if old:
             # Compose 5.8 inherits the source, dropping volume options.
             return replace(old, offset=() if old.kind == "volume" else old.offset)
         return Mount(target, "anonymous", "fresh")
@@ -238,7 +240,8 @@ def planned_rows(config, service, image, inherited):
             create = options is not None and options.get("create_host_path", True)
             row = bind(target, m["source"], create)
         elif kind == "tmpfs":
-            row = tmpfs(target)
+            # Compose takes the earlier volume here too, since a tmpfs has no source either.
+            row = anonymous(target) if target in previous else tmpfs(target)
         else:
             raise Unknown(f"cannot check a mount of type {kind} at {m['target']}")
         rows.append(row)
@@ -249,7 +252,9 @@ def planned_rows(config, service, image, inherited):
     require(isinstance(volumes, dict), "invalid image volume list")
     for path in volumes:
         target = parts(path)
-        entries.setdefault(target, anonymous(target))
+        # Compose finds the earlier volume only if the image spells the path as Docker does, so not for /data/.
+        known = path == path_text(target)
+        entries.setdefault(target, anonymous(target) if known else Mount(target, "anonymous", "fresh"))
     return list(entries.values())
 
 

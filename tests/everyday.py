@@ -52,12 +52,19 @@ class Project:
         return dict(image=IMAGE, network_mode="none", volumes=list(mounts), stop_grace_period="1s", **more)
 
     def ids(self):
-        return [i for name in self.names
-                for i in docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + name).split()]
+        found = [i for name in self.names
+                 for i in docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + name).split()]
+        # Volumes without a name carry no label of the project. Whoever forgets their names can't remove them.
+        for one in found:
+            for mount in json.loads(docker("inspect", one))[0]["Mounts"]:
+                if mount["Type"] == "volume":
+                    self.volumes.add(mount["Name"])
+        return found
 
     def up(self, *words):
         subprocess.run([*self.compose, *self.flags, "up", "-d", *words], cwd=self.home, check=True,
                        capture_output=True, timeout=90)
+        self.ids()
 
     def marker(self, action, key=KEY, number=1):
         return docker("exec", f"{self.names[-1]}-{key}-{number}", "/marker", action, "one")
@@ -80,7 +87,7 @@ class Project:
 
     def clean(self):
         for one in self.ids():
-            docker("rm", "-f", one)
+            docker("rm", "-fv", one)
         for name in self.names:
             for volume in docker("volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + name).split():
                 self.volumes.add(volume)
@@ -183,7 +190,7 @@ def several_files(p):
     p.write("more:/more", file="more.yaml", volumes={"more": {}})
     p.flags = ["-f", "compose.yaml", "--file=more.yaml"]
     p.up()
-    p.expect(0, "--force-recreate", flags=["-fcompose.yaml", "-f=more.yaml", "--progress", "plain"])
+    p.expect(0, "--force-recreate", flags=["-fcompose.yaml", "-f=more.yaml", "--ansi", "never"])
     p.expect(78, flags=["-f", "compose.yaml"], say="/more could start EMPTY")
 
 
@@ -253,7 +260,7 @@ def folder_renamed(p):
     name = p.name + "-2"
     p.names.append(name)
     p.home = p.home.rename(p.home.parent / name)
-    p.expect(78, say="docker compose -p " + p.name + " up -d")
+    p.expect(78, say=f"-p {p.name} up -d")
     p.names.pop()
     p.expect(0, flags=["-p", p.name])
     assert p.marker("read") == ALL
@@ -264,7 +271,7 @@ def project_renamed(p):
     p.write("data:/d", volumes={"data": {}})
     p.up()
     p.names.append(p.name + "-2")
-    p.expect(78, flags=["-p", p.names[1]], say="docker compose -p " + p.name if p.compose[0] == "docker" else "-p")
+    p.expect(78, flags=["-p", p.names[1]], say=f"-p {p.name} up -d")
     p.expect(0, flags=["-p", p.names[1]], options=["--override"], say="project")
 
 
@@ -375,6 +382,71 @@ def folder_missing(p):
     Path(p.home, "data").rename(p.home / "data2")
     p.expect(78, say="is missing. Docker will make an empty folder there")
     assert not Path(p.home, "data").exists()
+
+
+@case
+def folder_replaced(p):
+    """The user of the container is ours, so that keepmounts may look into it, as root may into every one."""
+    p.folder("data", "disk1", "disk2")
+    Path(p.home, "link").symlink_to("disk1")
+    Path(p.home, "conf").write_text("one")
+    p.write("./data:/d", "./link:/media", "./conf:/etc/conf", user=f"{os.getuid()}:{os.getgid()}")
+    p.up()
+    p.expect(0)
+    # An editor writes a new file and gives it the old name.
+    Path(p.home, "new").write_text("two")
+    Path(p.home, "new").rename(p.home / "conf")
+    p.expect(0)
+    Path(p.home, "link").unlink()
+    Path(p.home, "link").symlink_to("disk2")
+    p.expect(78, say="link is another folder now")
+    p.expect(0, "--force-recreate", options=["--override"], say="link")
+    Path(p.home, "data").rename(p.home / "data2")
+    p.folder("data")
+    p.expect(78, say="data is another folder now")
+
+
+@case
+def link_replaced_unseen(p):
+    """What the guide says: without the right to look into a container, another folder at the same path passes."""
+    p.folder("disk1", "disk2")
+    Path(p.home, "link").symlink_to("disk1")
+    p.write("./link:/media")
+    p.up()
+    Path(p.home, "link").unlink()
+    Path(p.home, "link").symlink_to("disk2")
+    p.expect(78 if os.getuid() == 0 else 0)
+
+
+@case
+def memory_in_place_of_volume(p):
+    p.write("data:/d", volumes={"data": {}})
+    p.up()
+    p.marker("write")
+    # Compose keeps the volume here, though the file asks for memory.
+    p.write(dict(type="tmpfs", target="/d"))
+    p.expect(0)
+    assert p.marker("read") == ALL
+    p.write(tmpfs=["/d"])
+    p.expect(78, say="a new tmpfs")
+
+
+@case
+def slash_after_declared_path(p):
+    """Compose doesn't find the earlier volume if the image says VOLUME /d/, so each update starts with a new one."""
+    tag = p.name + ":v1"
+    docker("container", "create", "--name", p.name + "-image", "--network", "none", IMAGE)
+    try:
+        docker("container", "commit", "-c", "VOLUME /d/", p.name + "-image", tag)
+    finally:
+        docker("container", "rm", p.name + "-image")
+    p.tags.append(tag)
+    p.write(services={KEY: {**p.service(), "image": tag}})
+    p.up()
+    p.marker("write")
+    p.expect(78, say="a new anonymous volume")
+    p.expect(0, "--force-recreate", options=["--override"], say="EMPTY")
+    assert p.marker("read") == NONE
 
 
 @case

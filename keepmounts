@@ -279,17 +279,18 @@ def report(current, old, new, requests, config, narrowed):
 def compose_file(command):
     """The first Compose file, as Compose writes it on its containers. None if it isn't clear."""
     named = command.values(*FILE)
+    if not named and os.environ.get("COMPOSE_FILE"):
+        named = os.environ["COMPOSE_FILE"].split(os.environ.get("COMPOSE_PATH_SEPARATOR") or os.pathsep)
     if named:
         return os.path.abspath(named[0])
     folder = os.path.abspath((command.values("--project-directory") or ["."])[-1])
-    while not os.environ.get("COMPOSE_FILE"):
+    while True:
         for name in FILES:
             if os.path.isfile(os.path.join(folder, name)):
                 return os.path.join(folder, name)
         if folder == "/":
-            break
+            return None
         folder = os.path.dirname(folder)
-    return None
 
 
 def project_folder(command):
@@ -394,10 +395,6 @@ def compare_one(config, key, service, image, current, opts):
     given = handed(service)
     old = [r for r in live_rows(current) if r.target not in given]
     inherited = old if ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes")) else []
-    for entry in service.get("volumes", []):
-        if entry.get("type") == "tmpfs":
-            require(not any(r.target == parts(entry["target"]) and r.kind != "tmpfs" for r in inherited),
-                    "check inheritance at the tmpfs target")
     new = [r for r in planned_rows(config, service, image, inherited) if r.target not in given]
     old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)

@@ -11,7 +11,7 @@ You need Compose 2.17, Python 3.10 and a processor with AVX2, or later ones. It 
 
 ## Example
 
-You rename the folder `blog` to `notes` and start it again. Compose names volumes after the folder, so the database gets a new, empty volume. Compose reports success, and the blog is gone until somebody finds the old volume. With `keepmounts` in front of the same command, this happens instead:
+You rename the folder `blog` to `notes` and start it again. Compose names volumes after the folder, so the database gets a new, empty volume. It starts without an error, and the posts are gone until somebody finds the old volume. With `keepmounts` in front of the same command, this happens instead:
 
 <!-- output of the next script -->
 ```text

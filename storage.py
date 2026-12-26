@@ -10,6 +10,10 @@ import zipfile
 from functools import cache
 
 
+# With the container filesystem. An image is free to declare any number of volumes, and each is compared with all others.
+MOST_ROWS = 256
+
+
 class Unknown(ValueError):
     pass
 
@@ -120,7 +124,7 @@ def compare_all(oldrows, newrows, roots):
     before, after = rooted(oldrows, "old"), rooted(newrows, "new")
 
     def plan(rows):
-        require(len(rows) <= 256, "too many mount targets, split the service")
+        require(len(rows) <= MOST_ROWS, "too many mount targets, split the service")
         return [(r.target, r.location()) for r in rows]
 
     request = dict(roots=roots, before=plan(before), after=plan(after))
@@ -257,6 +261,7 @@ def planned_rows(config, service, image, inherited):
         # Compose finds the earlier volume only if the image spells the path as Docker does, so not for /data/.
         known = path == path_text(target)
         entries.setdefault(target, anonymous(target) if known else Mount(target, "anonymous", "fresh"))
+    require(len(entries) < MOST_ROWS, "too many mount targets, split the service")
     return list(entries.values())
 
 

@@ -92,6 +92,7 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 - For host bind mounts on Linux, run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
 - It checks only `up`. A file or an image can still change in the second between the check and the start.
 - It refuses `up --build`, `--pull always` and `--yes`, and says what to run instead. `--yes` lets Compose delete a volume without asking.
+- It stops at a service with more than 255 mounts, those that its image declares included.
 - It cannot follow `volumes_from`. Host folders on a remote Docker cannot be checked.
 - Podman is not supported. Docker Desktop and rootless Docker are not tested.
 

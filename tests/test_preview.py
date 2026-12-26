@@ -73,6 +73,15 @@ class Preview(unittest.TestCase):
         self.assertEqual(bool(errors.getvalue()), expected != 0 or note)
         return errors.getvalue()
 
+    def test_many_volumes_of_an_image(self):
+        self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
+        self.old["Mounts"], self.old["HostConfig"] = [], {"Tmpfs": {"/tmp": ""}}
+        self.service.update(volumes=[], tmpfs=["/tmp"])
+        self.image["Config"]["Volumes"] = {f"/v{i}": {} for i in range(254)}
+        self.preview(0)
+        self.image["Config"]["Volumes"]["/v254"] = {}
+        self.assertIn("too many mount targets", self.preview(78))
+
     def test_first_pgdata_under_anonymous_parent(self):
         self.old = None
         self.image["Config"].update(Volumes={"/pg": {}}, Env=["PGDATA=/pg/18/docker"])

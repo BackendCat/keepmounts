@@ -6,6 +6,8 @@
   and older x86-64 Linux processors. See [installation](docs/portable.md).
 - The proved x86-64 Linux archive ships independently.
 
+- Stop at a service with more than 255 mounts also if no old data has to be compared. An image that declares 12,000 volumes took 19 seconds.
+
 ## 0.2.0
 
 - On the first start of Postgres, say when its data folder (`PGDATA`) is on no named volume or host folder. It needs the image to be here. The note goes to standard error and changes neither the exit status nor the command for Compose.

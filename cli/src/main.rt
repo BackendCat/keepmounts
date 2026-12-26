@@ -1,0 +1,62 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use mounts::{Mount, resolve, same};
+use std::env;
+
+fn main() -> u8 {
+    let Some((before, after)) = read() else { return 2; };
+    if same(&before, &after) {
+        println!("same");
+        return 0;
+    }
+
+    let mut index = 0;
+    for rows in [&before, &after] {
+        for (target, _) in rows {
+            if resolve(&before, target) != resolve(&after, target) {
+                println!("changed {index}");
+                return 1;
+            }
+            index += 1;
+        }
+    }
+    2
+}
+
+// The caller interns directory names jointly. An empty target denotes the root.
+fn read() -> Option<(Vec<Mount>, Vec<Mount>)> {
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let mut second = false;
+    let mut args = env::try_args().ok()?.skip(1);
+    while let Some(target) = args.next() {
+        if target == "--" {
+            if second || before.is_empty() { return None; }
+            second = true;
+            continue;
+        }
+        let rows = if second { &mut after } else { &mut before };
+        let path = components(&target)?;
+        let place = components(&args.next()?)?;
+        if path.is_empty() != rows.is_empty() || place.is_empty() || rows.len() >= 256 {
+            return None;
+        }
+        for (seen, _) in rows.iter() {
+            if *seen == path { return None; }
+        }
+        rows.push((path, place));
+    }
+    if after.is_empty() { return None; }
+    Some((before, after))
+}
+
+fn components(text: &str) -> Option<Vec<u32>> {
+    let mut names = Vec::new();
+    if text.is_empty() { return Some(names); }
+    for part in text.split('/') {
+        if names.len() >= 256 { return None; }
+        names.push(part.parse::<u32>().ok()?);
+    }
+    Some(names)
+}

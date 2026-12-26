@@ -4,10 +4,10 @@ Stops a `docker compose up` that would start a service with an empty folder wher
 It compares the storage of your existing containers with what Compose would mount next, and starts Compose only if both are the same.
 
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
-[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#limits)
+[![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-You need Compose 2.17, Python 3.10 and a processor with AVX2, or later ones. It is one file without any setup.
+You need Compose 2.17+ and Python 3.10+. On a Mac, host bind mounts stop the check even with `--override`.
 
 ## Example
 
@@ -27,6 +27,12 @@ Stopped before up, nothing was changed. If you want this change, run once with -
 ```
 
 ## Install
+
+The proved build is for x86-64 Linux with AVX2.
+[Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
+Unproved means this build lacks Rattle's compiler proof.
+
+### Proved build
 
 These lines download the program and print the example, without Docker:
 
@@ -83,11 +89,11 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 - On one Linux builder a preview of 100 services with one volume each took 0.86 seconds and 25 MiB. A local script replayed the Docker replies. A live server can take longer.
 - It compares places, not contents. It cannot tell whether a database can read its old files.
 - It knows the `VOLUME` lines of an image and `PGDATA`. If an application moves its data in another way, it does not notice.
-- Run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
+- For host bind mounts on Linux, run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
 - It checks only `up`. A file or an image can still change in the second between the check and the start.
 - It refuses `up --build`, `--pull always` and `--yes`, and says what to run instead. `--yes` lets Compose delete a volume without asking.
 - It cannot follow `volumes_from`. Host folders on a remote Docker cannot be checked.
-- There is no build for ARM. Podman is not supported. Docker Desktop and rootless Docker are not tested.
+- Podman is not supported. Docker Desktop and rootless Docker are not tested.
 
 ## Compared to
 

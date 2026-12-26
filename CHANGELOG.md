@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1 - 2026-12-26
+
+- Add optional unproved archives for Apple silicon, Intel Macs, ARM64 Linux
+  and older x86-64 Linux processors. See [installation](docs/portable.md).
+- The proved x86-64 Linux archive ships independently.
+
 ## 0.2.0
 
 - On the first start of Postgres, say when its data folder (`PGDATA`) is on no named volume or host folder. It needs the image to be here. The note goes to standard error and changes neither the exit status nor the command for Compose.

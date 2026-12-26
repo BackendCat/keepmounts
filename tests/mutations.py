@@ -7,10 +7,11 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 FAULTS = [
     ("subpath", "storage.py", 'opts.get("Subpath", m.get("Subpath", ""))', '""'),
-    ("exit", "mounttrace", "status = max(status, code)", "status = 0"),
-    ("renew", "mounttrace", "if same_project and not renew else []", "if same_project else []"),
+    ("exit", "keepmounts", "if warnings and not opts.override:", "if False:"),
+    ("renew", "keepmounts", "if previous == project and not opts.renew else []", "if previous == project else []"),
     ("image", "storage.py", "for path in volumes:", "for path in []:"),
-    ("prefix", "storage.py", "path[:len(parent)] == parent", "path_text(path).startswith(path_text(parent))"),
+    ("inode", "keepmounts", "if not os.path.samestat(host, live):", "if False:"),
+    ("discovery", "keepmounts", 'r.kind in ("volume", "bind")}', 'r.kind == "bind"}'),
 ]
 
 
@@ -26,7 +27,7 @@ def main():
     for name, filename, before, after in FAULTS:
         folder = Path("mutation-" + name)
         folder.mkdir()
-        for src in ("mounttrace", "storage.py"):
+        for src in ("keepmounts", "storage.py"):
             shutil.copy(ROOT / src, folder / src)
         (folder / "tests").mkdir()
         shutil.copy(ROOT / "tests/test_preview.py", folder / "tests")

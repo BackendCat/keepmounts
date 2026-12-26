@@ -88,7 +88,7 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 
 ## Compared to
 
-- **Backups** bring data back, also after a mistake that no check sees. Keep them in any case.
+- **Backups** bring data back, also after a mistake that no check sees.
 - **[compose-check](https://github.com/motsell/compose-check)** compares two Compose configurations. It needs no Docker, and looks at more than storage, such as images and startup order. Take it to plan a move to another server. It does not look at running containers.
 - **`docker compose --dry-run up -d`** is part of Compose and shows which containers would be replaced. It does not say what happens to their data.
 - **A fixed name**, `name: blog` at the top of the Compose file, prevents the mistake in the example without any tool.

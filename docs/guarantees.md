@@ -22,7 +22,7 @@ A program that stops everything would keep most of these promises. So the page a
 | Promise | Held by | Where |
 |---|---|---|
 | An update that keeps the storage passes without a word | tests, 65 services with the declarations of 34 public images | `tests/updates.py` |
-| It passes for stopped and crashed services, replicas, profiles, several files, `include`, secrets, built images and a project folder that moved | tests, with Compose 2.17.3, 2.40.3, 5.0.2 and 5.8.0 | `tests/everyday.py` |
+| It passes for stopped and crashed services, replicas, profiles, several files, `include`, secrets, built images and a project folder that moved | tests, with Compose 2.17.3 (which has no `include`), 2.40.3, 5.0.2 and 5.8.0 | `tests/everyday.py` |
 | Compose gets the same arguments, and takes the place of the process, so signals and the exit status are its own | tests | `tests/test_command.py` |
 
 ## Do no harm

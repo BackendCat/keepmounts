@@ -23,7 +23,7 @@ The program in the checkout uses .cache/locations. A source-only
 KEEPMOUNTS_CORE override can select a built binary by absolute path.
 The release executable always uses its embedded binary.
 
-## Repeat the judges
+## Repeat the tests with Docker
 
 On a disposable local daemon reserve the night-mounts- prefix. Use
 Compose 5.8.0, Engine with volume subpaths, GCC with static libc, curl,

@@ -318,8 +318,12 @@ def earlier_names(config, key, image, command):
     for other in containers(service=key):
         same_file = file and label(other, "project.config_files").split(",")[0] == file
         home = label(other, "project.working_dir")
-        moved = home and gone(home) and repository(other["Config"]["Image"]) == repository(image)
-        if label(other, "project") != config["name"] and (same_file or moved):
+        # Portainer and others keep the folder inside a container of their own, where it looks as if it were gone.
+        # Only a project that is named after its folder gets another name if the folder does.
+        named_after = re.sub("[^a-z0-9_-]", "", os.path.basename(home).lower()).lstrip("_-")
+        project = label(other, "project")
+        moved = project == named_after and gone(home) and repository(other["Config"]["Image"]) == repository(image)
+        if project != config["name"] and (same_file or moved):
             yield other
 
     leftover = [c for c in containers(project=config["name"])
@@ -371,11 +375,18 @@ def check(config, key, service, opts):
     project = identifier(config["name"])
     if service.get("provider"):
         return
+    count = service.get("scale", service.get("deploy", {}).get("replicas", 1))
+    for scale in opts.command.values("--scale"):
+        target, _, number = scale.partition("=")
+        count = int(number) if target == key else count
     name = service.get("image") or f"{project}-{key}"
     if key in opts.old:
         found = inspect("container", opts.old[key])
     else:
-        found = containers(project=project, service=key) or list(earlier_names(config, key, name, opts.command))
+        found = containers(project=project, service=key)
+        if not found and not count:
+            return
+        found = found or list(earlier_names(config, key, name, opts.command))
     if not found:
         first_start(config, key, service, opts.command)
         return
@@ -384,10 +395,6 @@ def check(config, key, service, opts):
     for current in found:
         yield from compare_one(config, key, service, image, current, opts)
 
-    count = service.get("scale", service.get("deploy", {}).get("replicas", 1))
-    for scale in opts.command.values("--scale"):
-        target, _, number = scale.partition("=")
-        count = int(number) if target == key else count
     if len(found) > count:
         kept = {volume["name"] for volume in config.get("volumes", {}).values()}
         for name in sorted({r.name for c in found for r in live_rows(c) if r.kind == "volume"} - kept):

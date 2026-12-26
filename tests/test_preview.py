@@ -321,7 +321,10 @@ class Preview(unittest.TestCase):
         labels.update({"com.docker.compose.project": "other", "com.docker.compose.project.working_dir": "/",
                        "com.docker.compose.project.config_files": "/other/compose.yaml"})
         self.assertIn("first start", self.preview(0, note=True))
-        labels["com.docker.compose.project.working_dir"] = "/made-up-keepmounts-path"
+        # As Portainer has it: a folder that this host doesn't know.
+        labels["com.docker.compose.project.working_dir"] = "/made-up-keepmounts-path/1"
+        self.preview(0, note=True)
+        labels["com.docker.compose.project.working_dir"] = "/made-up-keepmounts-path/Oth.er"
         self.assertIn("from the project other", self.preview(78))
         self.old["Config"]["Image"] = "registry:5000/another:v1"
         self.preview(0, note=True)

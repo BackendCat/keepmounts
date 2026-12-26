@@ -93,3 +93,29 @@ fn offset_matters() {
     let green = [(vec![], vec![1, 3])];
     assert!(!same(&blue, &green));
 }
+
+/// Retain the offset of a containing mount, even when no target equals root.
+pub fn scope(rows: &[Mount], root: &[u32]) -> Vec<Mount>
+    ensures { result ≡ specs.scope rows.now root.now }
+{
+    let mut scoped = Vec::new();
+    scoped.push((Vec::new(), resolve(rows, root)));
+    for row in rows {
+        let width = row.0.len().saturating_sub(root.len());
+        let (relative, ancestor) = row.0.split_at(width);
+        if equal(ancestor, root) {
+            scoped.push((location(relative), location(&row.1)));
+        }
+    }
+    scoped
+}
+
+#[test]
+fn offset_survives_a_change_of_root() {
+    let old = [(vec![2], vec![7, 1]), (vec![9, 3, 2], vec![8])];
+    let new = [(vec![4], vec![7, 1, 3]), (vec![9, 4], vec![8])];
+    let other = [(vec![4], vec![7, 1, 3]), (vec![9, 4], vec![6])];
+    let before = scope(&old, &[3, 2]);
+    assert!(same(&before, &scope(&new, &[4])));
+    assert!(!same(&before, &scope(&other, &[4])));
+}

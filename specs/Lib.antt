@@ -1,11 +1,12 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌-◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond, ◌&&◌
 from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
 from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
 from native.Bool use eqb
+from native.List use length, take, drop, length-append, take_left, drop_left, take-append-drop
 
--- A target lists components from leaf to root, relative to the data folder.
+-- A target lists components from leaf to root, relative to the current root.
 -- A location starts with the storage id and descends from its root.
 abbrev pub Path : Type 0
 Path = List ℕ
@@ -89,3 +90,57 @@ complete a b every =
 
 pub exact : (a b : Plan) → (same a b ≡ true) ↔ ((p : Path) → resolve a p ≡ resolve b p)
 exact a b = (sound a b, complete a b)
+
+-- A container target below root splits into a relative target and root.
+abbrev pub width : Path → Path → ℕ
+width q root = length q - length root
+
+abbrev pub clip : Plan → Path → Plan
+clip [] root = []
+clip ((q, v) ∷ rows) root =
+    cond (equal (drop (width q root) q) root)
+        ((take (width q root) q, v) ∷ clip rows root)
+        (clip rows root)
+
+abbrev pub scope : Plan → Path → Plan
+scope rows root = ([], resolve rows root) ∷ clip rows root
+
+split_hit : (q p root : Path) → equal q (p ++ root) ≡ true
+    → (equal (drop (width q root) q) root ≡ true) × (equal (take (width q root) q) p ≡ true)
+split_hit q p root hit =
+    let e : q ≡ p ++ root = equal_sound q (p ++ root) hit in
+    let n : width q root ≡ length p = omega (ap length e, length-append p root) in
+    rw (n, e, drop_left p root, take_left p root) (equal_refl root, equal_refl p)
+
+join_hit : (q p root : Path) → equal (drop (width q root) q) root ≡ true
+    → equal (take (width q root) q) p ≡ true → equal q (p ++ root) ≡ true
+join_hit q p root tail front =
+    rw (← equal_sound (drop (width q root) q) root tail,
+        ← equal_sound (take (width q root) q) p front, take-append-drop (width q root) q)
+        (equal_refl q)
+
+clip_install : (rows : Plan) (root p d : Path)
+    → install (clip rows root) p d ≡ install rows (p ++ root) d
+clip_install [] root p d = refl
+clip_install ((q, v) ∷ rows) root p d =
+    decide (equal (drop (width q root) q) root) refl (clip_install rows root p d)
+  where
+    decide : (inside : Bool) → equal (drop (width q root) q) root ≡ inside
+        → install (clip rows root) p d ≡ install rows (p ++ root) d
+        → install (cond inside ((take (width q root) q, v) ∷ clip rows root) (clip rows root)) p d
+            ≡ install ((q, v) ∷ rows) (p ++ root) d
+    decide true e ih = grind (ih, split_hit q p root, join_hit q p root e)
+    decide false e ih = grind (ih, split_hit q p root, e)
+
+pub scoped : (rows : Plan) (root p : Path)
+    → resolve (scope rows root) p ≡ resolve rows (p ++ root)
+scoped rows root [] = refl
+scoped rows root (x ∷ p) =
+    ap (λ d. install (clip rows root) (x ∷ p) (d ++ [ x ])) (scoped rows root p)
+    ∙ clip_install rows root (x ∷ p) (resolve rows (p ++ root) ++ [ x ])
+
+pub subtree : (a b : Plan) (r s : Path)
+    → (same (scope a r) (scope b s) ≡ true) ↔ ((p : Path) → resolve a (p ++ r) ≡ resolve b (p ++ s))
+subtree a b r s =
+    (λ ok p. sym (scoped a r p) ∙ sound (scope a r) (scope b s) ok p ∙ scoped b s p,
+     λ every. complete (scope a r) (scope b s) (λ p. scoped a r p ∙ every p ∙ sym (scoped b s p)))

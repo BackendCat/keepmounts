@@ -10,7 +10,7 @@ A program that stops everything would keep most of these promises. So the page a
 |---|---|---|
 | For two given lists of mounts, the comparison accepts exactly if each checked folder, and every path below it, has the same storage in both | proof | `together` in `specs/Lib.antt`, `all_roots` in `src/lib.rt` |
 | The lists are what Docker and Compose really mount | tests, 200 random updates with real containers | `tests/deploy.py` |
-| A renamed project, service or volume stops the update | tests | `tests/everyday.py` folder_renamed, project_renamed, service_renamed, env_file |
+| A renamed project, service or volume stops the update | tests | `tests/everyday.py` folder_renamed, built_image, project_renamed, service_renamed, env_file |
 | A missing folder of the host stops it, and Docker does not make an empty one | tests | `tests/everyday.py` folder_missing |
 | A new image that keeps its data in another `VOLUME` or `PGDATA` stops it | tests, with the declarations of 34 public images | `tests/updates.py`, `tests/losses.py` |
 | A new mount over a part of the old data stops it | proof, and tests for reading the mounts | `subtree`, `tests/losses.py` child |
@@ -23,6 +23,7 @@ A program that stops everything would keep most of these promises. So the page a
 
 | Promise | Held by | Where |
 |---|---|---|
+| A stopped `docker run` container can be compared with `--from`. A running one or a changed volume stops the update | tests | `test_from_stopped`, `tests/everyday.py` from_stopped |
 | An update that keeps the storage passes without a word | tests, 65 services with the declarations of 34 public images | `tests/updates.py` |
 | It passes for stopped and crashed services, replicas, profiles, several files, `include`, secrets, built images and a project folder that moved | tests, with Compose 2.17.3 (which has no `include`), 2.40.3, 5.0.2 and 5.8.0 | `tests/everyday.py` |
 | Ctrl-C during the check ends a loop in a script too, so the next project is not started | tests | `test_interrupt_ends_the_loop` |

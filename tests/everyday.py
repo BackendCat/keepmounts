@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 
+from judge import vacant
+
 IMAGE = "night-mounts-live:v1"
 KEY = "night-mounts-db"
 ALL, NONE = "111111", "000000"
@@ -328,6 +330,41 @@ def built_image(p):
     p.up("--no-build")
     p.expect(0, "--force-recreate")
     p.expect(78, "--build", say="docker compose build first")
+    p.marker("write")
+    name = p.name + "-2"
+    p.names.append(name)
+    p.home = p.home.rename(p.home.parent / name)
+    p.expect(78, "--no-build", say=f"-p {p.name} up -d")
+    docker("tag", IMAGE, f"{name}-{KEY}")
+    p.tags.append(f"{name}-{KEY}")
+    p.expect(78, "--no-build", say="could start EMPTY")
+    p.names.pop()
+    p.expect(0, "--no-build", flags=["-p", p.name])
+    assert p.marker("read") == ALL
+
+
+@case
+def from_stopped(p):
+    name, volume = p.name + "-old", p.name + "-store"
+    vacant("container", name)
+    vacant("volume", volume)
+    docker("volume", "create", volume)
+    p.volumes.add(volume)
+    docker("run", "-d", "--name", name, "--network", "none", "-v", volume + ":/d", IMAGE)
+    try:
+        docker("exec", name, "/marker", "write", "one")
+        use = ["--from", f"{KEY}={name}"]
+        data = {"data": {"external": True, "name": volume}}
+        p.write("data:/d", volumes=data)
+        p.expect(78, options=use, say="Stop it before")
+        docker("stop", name)
+        p.write("other:/d", volumes={"other": {}})
+        p.expect(78, options=use, say="could start EMPTY")
+        p.write("data:/d", volumes=data)
+        p.expect(0, options=use)
+        assert p.marker("read") == ALL
+    finally:
+        docker("rm", "-fv", name)
 
 
 @case

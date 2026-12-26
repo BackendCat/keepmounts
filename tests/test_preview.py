@@ -446,6 +446,46 @@ class Preview(unittest.TestCase):
         self.old["Config"]["Image"] = "registry:5000/another:v1"
         self.preview(0, note=True)
 
+    def test_built_image_with_compatibility(self):
+        del self.service["image"]
+        self.service["build"] = {"context": "."}
+        with patch.dict(os.environ, COMPOSE_COMPATIBILITY="true"):
+            with patch.dict(main.__globals__, run=Mock(side_effect=self.engine)) as scope:
+                self.assertEqual(main(["--check", *command]), 0)
+                scope["run"].assert_any_call("docker", "inspect", "image", "--", "night-mounts-test_db")
+
+    def test_renamed_folder_with_built_service(self):
+        del self.service["image"]
+        self.service["build"] = {"context": "."}
+        self.old["State"] = {"Running": False, "Pid": 0}
+        self.old["Mounts"][0]["Name"] = "blog_store"
+        labels = self.old["Config"]["Labels"]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp, "blog")
+            home.mkdir()
+            labels.update({"com.docker.compose.project": "blog",
+                           "com.docker.compose.project.working_dir": str(home),
+                           "com.docker.compose.project.config_files": str(home / "compose.yaml")})
+            self.old["Config"]["Image"] = "blog-db"
+            self.assertIn("first start", self.preview(0, note=True))
+            home.rename(Path(tmp, "notes"))
+            for image in ("blog-db", "blog_db:latest"):
+                self.old["Config"]["Image"] = image
+                warning = self.preview(78)
+                self.assertIn("-p blog up -d", warning)
+                self.assertIn("blog_store", warning)
+                self.assertNotIn("first start", warning)
+                self.assertNotIn("keep running", warning)
+            self.image = None
+            self.assertIn("-p blog up -d", self.preview(78))
+            self.old["Config"]["Image"] = "elsewhere-db"
+            self.preview(0, note=True)
+            self.volumes = [("blog_store", {"com.docker.compose.project": "blog",
+                                            "com.docker.compose.volume": "store"})]
+            self.assertIn("-p blog up -d", self.preview(78))
+            home.mkdir()
+            self.preview(0, note=True)
+
     def test_moved_project_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             old, new = Path(tmp, "old"), Path(tmp, "new")
@@ -473,6 +513,15 @@ class Preview(unittest.TestCase):
     def test_unmade_by_compose(self):
         self.old["Config"]["Labels"] = {}
         self.assertIn("was not made by Compose", self.preview(78, "--from", "db=night-mounts-test-db-1"))
+
+    def test_from_stopped(self):
+        self.old["Config"]["Labels"] = {}
+        self.old["State"] = {"Running": False, "Pid": 0}
+        self.config["volumes"]["store"]["external"] = True
+        args = ["--from", "db=night-mounts-test-db-1"]
+        self.preview(0, *args)
+        self.config["volumes"]["store"]["name"] = "other"
+        self.assertIn("could start EMPTY", self.preview(78, *args))
 
     def test_volume_with_another_name_after_down(self):
         self.old = None

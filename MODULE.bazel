@@ -1,4 +1,4 @@
-module(name = "mounts", version = "0.2.2")
+module(name = "mounts", version = "0.2.3")
 
 bazel_dep(name = "rattle")
 local_path_override(

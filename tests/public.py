@@ -70,11 +70,11 @@ def isolated(app, raw):
     return dict(services=services, volumes={key: {} for key in keys})
 
 
-def preview(tool, args, expected):
+def preview(tool, args, expected, first=False):
     call = subprocess.run([tool, "--check", "docker", *args],
                           capture_output=True, text=True, timeout=90)
     if (call.returncode != expected or call.stdout or
-            (expected == 0 and call.stderr) or (expected == 78 and "moved-source" not in call.stderr)):
+            (expected == 0 and call.stderr and not first) or (expected == 78 and "moved-source" not in call.stderr)):
         raise RuntimeError((args, call.returncode, call.stdout, call.stderr))
 
 
@@ -133,6 +133,7 @@ def trial(tool, app, raw, program=None):
     path = Path(project + ".json")
     path.write_text(json.dumps(config))
     args = ["compose", "-p", project, "-f", str(path), "up", "-d", "--force-recreate"]
+    preview(tool, args, 0, first=True)
     try:
         docker(*args)
         original = [identity(name) for name in containers]

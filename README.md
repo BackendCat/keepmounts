@@ -32,7 +32,7 @@ The proved build is for x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 For these files set `file` as in [Download and check](docs/portable.md#download-and-check), then run
-`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.2 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.3 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
 
 ### Proved build
 
@@ -40,16 +40,16 @@ These lines download the program and print the example without Docker. A success
 
 <!-- script -->
 ```bash
-curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.2/keepmounts-0.2.2-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum --check --quiet keepmounts-0.2.2-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf keepmounts-0.2.2-linux-x86_64.tar.gz &&
-  ./keepmounts-0.2.2-linux-x86_64/keepmounts --demo
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.3/keepmounts-0.2.3-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.2.3-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.2.3-linux-x86_64.tar.gz &&
+  ./keepmounts-0.2.3-linux-x86_64/keepmounts --demo
 ```
 
 Then put it where your scripts find it:
 
 ```bash
-sudo install keepmounts-0.2.2-linux-x86_64/keepmounts /usr/local/bin/
+sudo install keepmounts-0.2.3-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
 ## In an update script
@@ -74,7 +74,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 
 ## What it finds
 
-- The project, a service or a volume has another name.
+- The project, a service or a volume has another name. This includes a renamed folder with a service that uses `build:` without `image:`.
 - A folder is missing, for example because a disk is not mounted, and Docker would make an empty one.
 - A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
 - A new mount hides a part of the old data.
@@ -85,7 +85,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 
 The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. In a build with proofs, the comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
 
-The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: 35 everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
+The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
 
 ## Limits
 

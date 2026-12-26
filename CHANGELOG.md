@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.3 - 2026-12-26
+
+- Stop after a project folder rename even when Compose named the built image after the folder. Show how to keep the old project name even if the new image is missing.
+- Accept a stopped `docker run` container with `--from` when the storage checks pass. A running container still blocks the update.
+
 ## 0.2.2 - 2026-12-26
 
 - Stop if a new config or secret would hide all or part of a live volume, including an anonymous volume, or block its mount.

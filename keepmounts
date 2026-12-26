@@ -317,9 +317,26 @@ def repository(image):
     return head + slash + name.partition(":")[0]
 
 
+def project_volumes(project, source):
+    return run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={project}",
+               "--filter", f"label={LABEL}volume={source}").decode().split()
+
+
+def uses_project_volume(other, service):
+    """Match a Compose volume key only if this container actually mounted it."""
+    mounted = {m["Name"] for m in other["Mounts"] if m["Type"] == "volume"}
+    if not mounted:
+        return False
+    return any(mounted.intersection(project_volumes(label(other, "project"), item["source"]))
+               for item in service.get("volumes", [])
+               if item["type"] == "volume" and item.get("source"))
+
+
 def earlier_names(config, key, image, command):
     """Containers that this service left under another project name or another service name."""
     file = compose_file(command)
+    service = config["services"][key]
+    implicit = service.get("build") is not None and not service.get("image")
     for other in containers(service=key):
         same_file = file and label(other, "project.config_files").split(",")[0] == file
         home = label(other, "project.working_dir")
@@ -327,9 +344,16 @@ def earlier_names(config, key, image, command):
         # Only a project that is named after its folder gets another name if the folder does.
         named_after = re.sub("[^a-z0-9_-]", "", os.path.basename(home).lower()).lstrip("_-")
         project = label(other, "project")
-        moved = project == named_after and gone(home) and repository(other["Config"]["Image"]) == repository(image)
-        if project != config["name"] and (same_file or moved):
+        if not project or project == config["name"]:
+            continue
+        if same_file:
             yield other
+        elif project == named_after and gone(home):
+            # Without image: Compose derives the old tag from the old project and service.
+            old_image = repository(other["Config"]["Image"])
+            if old_image == repository(image) or implicit and (
+                    old_image in (f"{project}-{key}", f"{project}_{key}") or uses_project_volume(other, service)):
+                yield other
 
     leftover = [c for c in containers(project=config["name"])
                 if repository(c["Config"]["Image"]) == repository(image)]
@@ -352,8 +376,7 @@ def first_start(config, key, service, command):
         if found or config["volumes"][source].get("external"):
             continue
         fresh.append("volume " + name)
-        before = run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={config['name']}",
-                     "--filter", f"label={LABEL}volume={source}").decode().split()
+        before = project_volumes(config["name"], source)
         require(not before, f"volume {source} was {' and '.join(before)} before, and {name} would be new and empty")
     if fresh:
         print(f"{key}: first start, nothing to compare. New and empty: {', '.join(fresh)}.", file=sys.stderr)
@@ -410,7 +433,8 @@ def check(config, key, service, opts):
     for scale in opts.command.values("--scale"):
         target, _, number = scale.partition("=")
         count = int(number) if target == key else count
-    name = service.get("image") or f"{project}-{key}"
+    compatibility = opts.command.has("--compatibility") or os.getenv("COMPOSE_COMPATIBILITY", "").lower() in ("true", "1", "t")
+    name = service.get("image") or (f"{project}_{key}" if compatibility else f"{project}-{key}")
     if key in opts.old:
         found = inspect("container", opts.old[key])
     else:
@@ -426,7 +450,15 @@ def check(config, key, service, opts):
                 print(f"{key}: first start, {note}", file=sys.stderr)
         return
 
-    image = local_image(service, name, opts.command)
+    try:
+        image = local_image(service, name, opts.command)
+    except Unknown as error:
+        # After a rename the new image often has not been built yet.
+        for current in found:
+            if label(current, "project") not in ("", project):
+                yield project_warning(current, opts.command)
+        yield str(error)
+        return
     for current in found:
         yield from compare_one(config, key, service, image, current, opts)
 
@@ -435,6 +467,14 @@ def check(config, key, service, opts):
         for name in sorted({r.name for c in found for r in live_rows(c) if r.kind == "volume"} - kept):
             yield (f"{len(found)} containers become {count}. Volume {name} belongs to one of them and may be left "
                    "without a service. Copy its data out first.")
+
+
+def project_warning(current, command):
+    before = label(current, "project")
+    container = current["Name"].lstrip("/")
+    state = "It would keep running beside a new one." if current["State"]["Running"] else "It is stopped."
+    return (f"Container {container} is from the project {before}. {state} Keep the old project name with\n  "
+            + shlex.join(["keepmounts", *command.renamed(before)]))
 
 
 def compare_one(config, key, service, image, current, opts):
@@ -457,11 +497,10 @@ def compare_one(config, key, service, image, current, opts):
             issues.extend(image_changes(current["Config"], image, old, new))
 
     if before and before != project:
-        yield (f"Container {container} is from the project {before}. It would keep running beside a new one. "
-               "Keep the old project name with\n  "
-               + shlex.join(["keepmounts", *opts.command.renamed(before)]))
+        yield project_warning(current, opts.command)
     elif not before:
-        yield f"Container {container} was not made by Compose and stays as it is. Stop it before you start this service."
+        if current["State"]["Running"] is not False:
+            yield f"Container {container} was not made by Compose and stays as it is. Stop it before you start this service."
     elif not ours and (issues or not opts.command.has("--remove-orphans")):
         yield (f"Container {container} runs the same image and is not in the Compose file any more. If you "
                f"renamed the service, both would use the same data. Stop {container} or add --remove-orphans.")

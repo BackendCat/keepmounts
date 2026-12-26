@@ -20,7 +20,7 @@ tools/release.sh
 ```
 
 The program in the checkout uses .cache/locations. A source-only
-MOUNTTRACE_CORE override can select a built binary by absolute path.
+KEEPMOUNTS_CORE override can select a built binary by absolute path.
 The release executable always uses its embedded binary.
 
 ## Repeat the judges

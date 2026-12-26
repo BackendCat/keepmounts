@@ -18,6 +18,10 @@ command = ["docker", "compose", "up", "-d"]
 
 class Preview(unittest.TestCase):
     def setUp(self):
+        # No test may start the real Docker, also not with a fault in the program.
+        started = patch("os.execvp", side_effect=AssertionError("started"))
+        started.start()
+        self.addCleanup(started.stop)
         self.service = {"image": "sample:v1", "volumes": [
             {"type": "volume", "target": "/data", "source": "store"}]}
         self.config = {"name": "night-mounts-test", "services": {"db": self.service},
@@ -263,7 +267,7 @@ class Preview(unittest.TestCase):
         self.service["scale"] = 2
         self.replica(2, "night-mounts-disk")
         self.preview(0)
-        self.replica(3, "night-mounts-stray")
+        self.old["Mounts"][0]["Name"] = "night-mounts-stray"
         self.assertIn("night-mounts-stray", self.preview(78))
 
     def test_fewer_replicas(self):
@@ -321,6 +325,30 @@ class Preview(unittest.TestCase):
         self.assertIn("from the project other", self.preview(78))
         self.old["Config"]["Image"] = "registry:5000/another:v1"
         self.preview(0, note=True)
+
+    def test_moved_project_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp, "old"), Path(tmp, "new")
+            (new / "data").mkdir(parents=True)
+            self.bind(str(old / "data"))
+            self.old["Config"]["Labels"]["com.docker.compose.project.working_dir"] = str(old)
+            self.service["volumes"][0]["source"] = str(new / "data")
+            words = ["docker", "compose", "--project-directory", str(new), "up"]
+
+            def status():
+                with patch.dict(main.__globals__, run=self.engine), redirect_stderr(io.StringIO()):
+                    return main(["--check", *words])
+
+            self.assertEqual(status(), 78, "an empty folder is not the one that moved")
+            (new / "data" / "file").touch()
+            self.assertEqual(status(), 0)
+            (old / "data").mkdir(parents=True)
+            self.assertEqual(status(), 78, "the old folder is still there")
+
+    def test_declared_path_with_a_slash(self):
+        self.service["volumes"] = []
+        self.image["Config"]["Volumes"] = {"/data/": {}}
+        self.assertIn("a new anonymous volume", self.preview(78))
 
     def test_unmade_by_compose(self):
         self.old["Config"]["Labels"] = {}

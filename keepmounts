@@ -11,11 +11,12 @@ from dataclasses import replace
 from os import stat
 from stat import S_ISDIR
 
-from command import FILE, settings
+from command import FILE, parse_command, settings
 from storage import (Unknown, below, compare_all, covering, handed, identifier, live_rows, parts,
                      path_text, planned_rows, read_json, relevant, require, table)
 
 STOP = 78
+STOPPED = "Stopped before up, nothing was changed. If you want this change, run once with --override."
 MALFORMED = (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError)
 LABEL = "com.docker.compose."
 FILES = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
@@ -50,7 +51,7 @@ def label(container, name):
 
 def pgdata(config):
     paths = [e[7:] for e in config.get("Env") or [] if e.startswith("PGDATA=")]
-    require(len(paths) <= 1, "set --root to resolve duplicate PGDATA")
+    require(len(paths) <= 1, "PGDATA is set twice, set --root for the data folder")
     return paths[0] if paths else None
 
 
@@ -67,11 +68,11 @@ def roots(explicit, current, service, image, old):
     requests = []
     targets = {r.target for r in old if r.kind == "volume" or (r.kind == "bind" and not system(r))}
     declared = current.get("Volumes") or {}
-    require(isinstance(declared, dict), "check the old image volume declarations")
+    require(isinstance(declared, dict), "cannot read the volumes of the running container")
     entries = table(old)
     for path in declared:
         target = parts(path)
-        require(target in entries, f"check the missing live mount at {path}")
+        require(target in entries, f"{path} should be a mount of the running container and is none, look at docker inspect")
         targets.add(target)
     for target in sorted(targets):
         requests.append((target, target))
@@ -404,15 +405,14 @@ def compare_one(config, key, service, image, current, opts):
         previous_dir = pgdata(current["Config"])
         future_dir = (service.get("environment") or {}).get("PGDATA", pgdata(image))
         if bool(previous_dir) != bool(future_dir):
-            issues.append("PGDATA appeared or disappeared. Check the migration guide and set --root.")
+            issues.append("Only one of the two images sets PGDATA. Read the migration guide of the image and set --root.")
         if not previous_dir or previous_dir == future_dir:
             issues.extend(image_changes(current["Config"], image, old, new))
 
     if before and before != project:
-        yield (f"Container {container} is from the project {before}. It keeps running beside the new one. "
+        yield (f"Container {container} is from the project {before}. It would keep running beside a new one. "
                "Keep the old project name with\n  "
-               + shlex.join(["keepmounts", *opts.command.renamed(before)])
-               + "\n  If you want a second copy, run once with --override.")
+               + shlex.join(["keepmounts", *opts.command.renamed(before)]))
     elif not before:
         yield f"Container {container} was not made by Compose and stays as it is. Stop it before you start this service."
     elif not ours and (issues or not opts.command.has("--remove-orphans")):
@@ -433,7 +433,7 @@ def preview(opts):
     if command.has("--no-deps") and command.services:
         services = {key: services[key] for key in command.services}
     require(services and set(command.services + list(opts.old) + list(opts.root)) <= services.keys(),
-            "check the selected service names")
+            "no such service in this project")
     warnings = []
     for key, service in services.items():
         identifier(key)
@@ -447,26 +447,33 @@ def preview(opts):
     return warnings
 
 
-def demo():
-    before = live_rows(dict(Mounts=[dict(Type="volume", Driver="local", Destination="/data",
-                                         Name="old_db")], HostConfig={}))
-    config = {"volumes": {"db": {"name": "new_db"}}}
-    service = {"volumes": [{"type": "volume", "source": "db", "target": "/data"}]}
-    after = planned_rows(config, service, {}, [])
-    for warning in changes(before, after, roots(None, {}, service, {}, before), config):
+def demo(opts):
+    """The folder blog is now called notes. Compose names projects and volumes after the folder."""
+    print("$ mv blog notes && cd notes && keepmounts docker compose up -d")
+    target = "/var/lib/postgresql/data"
+    current = {
+        "Name": "/blog-db-1", "State": {"Running": True}, "HostConfig": {},
+        "Config": {"Labels": {LABEL + "project": "blog", LABEL + "service": "db"}},
+        "Mounts": [{"Type": "volume", "Name": "blog_db", "Destination": target}],
+    }
+    config = {"name": "notes", "volumes": {"db": {"name": "notes_db"}}}
+    service = {"volumes": [{"type": "volume", "source": "db", "target": target}]}
+    opts.command = parse_command(["docker", "compose", "up", "-d"])
+    for warning in compare_one(config, "db", service, {}, current, opts):
         print("db: " + warning)
+    print(STOPPED)
 
 
 def main(argv):
     opts = settings(argv, __doc__)
     if opts.demo:
-        return demo()
+        return demo(opts)
     warnings = preview(opts)
     for warning in warnings:
         print(warning, file=sys.stderr)
     if warnings and not opts.override:
         if not opts.only_check:
-            print("Stopped before up. Nothing was changed.", file=sys.stderr)
+            print(STOPPED, file=sys.stderr)
         return STOP
     if opts.only_check:
         return 0

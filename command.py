@@ -114,7 +114,7 @@ def settings(argv, description):
     mode.add_argument("--override", action="store_true", help="run even after a storage warning")
     mode.add_argument("--after-down", action="store_true",
                       help="check only, as if docker compose down had run before")
-    mode.add_argument("--demo", action="store_true", help="show a renamed volume without Docker")
+    mode.add_argument("--demo", action="store_true", help="show a stop, without Docker")
     parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
                         help="compare with this container")
     parser.add_argument("--root", action="append", default=[], metavar="SERVICE=/OLD[,/NEW]",

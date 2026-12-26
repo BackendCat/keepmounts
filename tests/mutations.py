@@ -8,16 +8,29 @@ ROOT = Path(__file__).resolve().parents[1]
 FAULTS = [
     ("subpath", "storage.py", 'opts.get("Subpath", m.get("Subpath", ""))', '""'),
     ("exit", "keepmounts", "if warnings and not opts.override:", "if False:"),
-    ("renew", "keepmounts", "if previous == project and not opts.renew else []", "if previous == project else []"),
+    ("renew", "keepmounts", 'old if ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))',
+     "old if ours"),
     ("image", "storage.py", "for path in volumes:", "for path in []:"),
-    ("inode", "keepmounts", "if not os.path.samestat(host, live):", "if False:"),
-    ("discovery", "keepmounts", 'r.kind in ("volume", "bind")}', 'r.kind == "bind"}'),
+    ("inode", "keepmounts", "if not os.path.samestat(host, seen):", "if False:"),
+    ("discovery", "keepmounts", 'r.kind == "volume" or (r.kind == "bind" and not system(r))', 'r.kind == "bind"'),
+    ("check", "keepmounts", "    if opts.only_check:\n        return 0\n", ""),
+    ("handover", "keepmounts", "opts.command.words[0], opts.command.words)",
+     "opts.command.words[0], opts.command.compose + opts.command.tail)"),
+    ("replica", "keepmounts", "for current in found:", "for current in found[:1]:"),
+    ("pull", "keepmounts", '"never", "build"),', '"never", "build", "always"),'),
+    ("fewer", "keepmounts", "if len(found) > count:", "if False:"),
+    ("value", "command.py", "value = words.pop(0)", "value = words[0]"),
+    ("moved", "keepmounts", "or not gone(source) or empty(place)", ""),
+    ("rename", "keepmounts", "and (same_file or moved)", "and same_file"),
+    ("slash", "storage.py", "known = path == path_text(target)", "known = True"),
+    ("secret", "keepmounts", "if r.target not in given]\n    inherited", "]\n    inherited"),
+    ("signal", "keepmounts", "signal.signal(signal.SIGPIPE, signal.SIG_DFL)", "pass"),
 ]
 
 
 def run(folder):
     env = os.environ.copy()
-    env.setdefault("MOUNTTRACE_CORE", str(ROOT / ".cache" / "locations"))
+    env.setdefault("KEEPMOUNTS_CORE", str(ROOT / ".cache" / "locations"))
     return subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"],
                           cwd=folder, capture_output=True, text=True, timeout=30, env=env)
 
@@ -27,10 +40,11 @@ def main():
     for name, filename, before, after in FAULTS:
         folder = Path("mutation-" + name)
         folder.mkdir()
-        for src in ("keepmounts", "storage.py"):
+        for src in ("keepmounts", "command.py", "storage.py"):
             shutil.copy(ROOT / src, folder / src)
         (folder / "tests").mkdir()
-        shutil.copy(ROOT / "tests/test_preview.py", folder / "tests")
+        for src in ("test_preview.py", "test_command.py"):
+            shutil.copy(ROOT / "tests" / src, folder / "tests")
 
         target = folder / filename
         text = target.read_text()
@@ -38,7 +52,7 @@ def main():
             raise ValueError("stale mutation " + name)
         target.write_text(text.replace(before, after))
         call = run(folder)
-        failures = [line.split()[1] for line in call.stderr.splitlines() if line.startswith("FAIL:")]
+        failures = [line.split()[1] for line in call.stderr.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
         if call.returncode != 1 or not failures:
             raise RuntimeError((name, call.stderr))
         print(name, failures)

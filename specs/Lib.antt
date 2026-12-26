@@ -144,3 +144,23 @@ pub subtree : (a b : Plan) (r s : Path)
 subtree a b r s =
     (λ ok p. sym (scoped a r p) ∙ sound (scope a r) (scope b s) ok p ∙ scoped b s p,
      λ every. complete (scope a r) (scope b s) (λ p. scoped a r p ∙ every p ∙ sym (scoped b s p)))
+
+-- Each request is an old and a new root. Their descendants share a suffix.
+abbrev pub all_roots : Plan → Plan → List (Path × Path) → Bool
+all_roots a b [] = true
+all_roots a b ((r, s) ∷ rest) =
+    same (scope a r) (scope b s) && all_roots a b rest
+
+abbrev pub Every : Plan → Plan → List (Path × Path) → Type 0
+Every a b [] = Unit {0}
+Every a b ((r, s) ∷ rest) =
+    ((p : Path) → resolve a (p ++ r) ≡ resolve b (p ++ s)) × Every a b rest
+
+pub together : (a b : Plan) (roots : List (Path × Path))
+    → (all_roots a b roots ≡ true) ↔ Every a b roots
+together a b [] = (λ _. tt, λ _. refl)
+together a b ((r, s) ∷ rest) =
+    let head = subtree a b r s in
+    let tail = together a b rest in
+    (λ ok. (head.0 (grind ok), tail.0 (grind ok)),
+     λ every. rw (head.1 every.0, tail.1 every.1) refl)

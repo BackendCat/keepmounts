@@ -34,3 +34,6 @@ scope = record {
   loop-row = λ now. now.scoped ++ clip now.row-iterator now.root.now
     ≡ selected now.rows.now now.root.now;
 }
+
+abbrev pub all_roots-size : RefValue Plan → RefValue Plan → RefValue Plan → ℕ
+all_roots-size before after roots = length roots.now

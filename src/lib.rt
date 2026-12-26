@@ -119,3 +119,23 @@ fn offset_survives_a_change_of_root() {
     assert!(same(&before, &scope(&new, &[4])));
     assert!(!same(&before, &scope(&other, &[4])));
 }
+
+pub type Roots = (Vec<u32>, Vec<u32>);
+
+/// Every requested pair must agree, including descendants under either side.
+pub fn all_roots(before: &[Mount], after: &[Mount], roots: &[Roots]) -> bool
+    ensures { result ≡ specs.all_roots before.now after.now roots.now }
+{
+    let [pair, rest @ ..] = roots else { return true; };
+    same(&scope(before, &pair.0), &scope(after, &pair.1))
+        && all_roots(before, after, rest)
+}
+
+#[test]
+fn check_later_roots_too() {
+    let old = [(vec![2], vec![3]), (vec![4], vec![5])];
+    let new = [(vec![1], vec![3]), (vec![4], vec![5]), (vec![6, 4], vec![7])];
+    let roots = [(vec![2], vec![1]), (vec![4], vec![4])];
+    assert!(all_roots(&old, &new, &[(vec![2], vec![1])]));
+    assert!(!all_roots(&old, &new, &roots));
+}

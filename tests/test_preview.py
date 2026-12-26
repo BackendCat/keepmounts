@@ -452,7 +452,7 @@ class Preview(unittest.TestCase):
         with patch.dict(os.environ, COMPOSE_COMPATIBILITY="true"):
             with patch.dict(main.__globals__, run=Mock(side_effect=self.engine)) as scope:
                 self.assertEqual(main(["--check", *command]), 0)
-                scope["run"].assert_any_call("docker", "inspect", "image", "--", "night-mounts-test_db")
+                scope["run"].assert_any_call("docker", "image", "inspect", "--", "night-mounts-test_db")
 
     def test_renamed_folder_with_built_service(self):
         del self.service["image"]

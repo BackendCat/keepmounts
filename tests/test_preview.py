@@ -93,6 +93,18 @@ class Preview(unittest.TestCase):
         self.image["Config"]["Volumes"] = {"/data": {}}
         self.assertIn("/data", self.preview(78))
 
+    def test_remove_orphans_alongside_current_service(self):
+        import copy
+        other = copy.deepcopy(self.old)
+        other["Name"] = "/old-worker"
+        other["Config"]["Labels"]["com.docker.compose.service"] = "worker"
+        other["Mounts"][0]["Name"] = "a" * 64
+        self.others = [other]
+        self.preview(0)
+        for image in ("sample:v1", "other:v1"):
+            other["Config"]["Image"] = image
+            self.assertIn("old-worker", self.preview(78, extra=["--remove-orphans"]))
+
     def test_many_volumes_of_an_image(self):
         self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
         self.old["Mounts"], self.old["HostConfig"] = [], {"Tmpfs": {"/tmp": ""}}

@@ -514,6 +514,17 @@ def preview(opts):
     require(services and set(command.services + list(opts.old) + list(opts.root)) <= services.keys(),
             "no such service in this project")
     warnings = []
+    if command.has("--remove-orphans"):
+        # An existing service can have unrelated orphans, even from another image.
+        known = run(*command.config("--profile", "*", "config", "--services")).decode().split()
+        kept = {volume["name"] for volume in config.get("volumes", {}).values()}
+        for other in containers(project=identifier(config["name"])):
+            if label(other, "service") in known:
+                continue
+            for row in live_rows(other):
+                if row.kind == "volume" and row.name not in kept:
+                    name = other["Name"].lstrip("/")
+                    warnings.append(f"Removing {name} may leave volume {row.name} behind. Copy its files out first.")
     for key, service in services.items():
         identifier(key)
         try:

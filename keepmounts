@@ -437,6 +437,9 @@ def check(config, key, service, opts):
     name = service.get("image") or (f"{project}_{key}" if compatibility else f"{project}-{key}")
     if key in opts.old:
         found = inspect("container", opts.old[key])
+        # Importing from docker run must not hide a service that Compose would replace.
+        if not label(found[0], "project"):
+            found.extend(containers(project=project, service=key))
     else:
         found = containers(project=project, service=key)
         if not found and not count:
@@ -483,7 +486,7 @@ def compare_one(config, key, service, image, current, opts):
     ours = before == project and label(current, "service") == key
     container = current["Name"].lstrip("/")
     inherit = ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))
-    old, new = data_mounts(current, config, service, image, inherit)
+    old, new = data_mounts(current, config, service, image, inherit, bool(before))
     old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)
     requests = roots(explicit, current["Config"], service, image, old)

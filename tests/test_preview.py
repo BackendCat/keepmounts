@@ -523,6 +523,21 @@ class Preview(unittest.TestCase):
         self.config["volumes"]["store"]["name"] = "other"
         self.assertIn("could start EMPTY", self.preview(78, *args))
 
+    def test_from_also_checks_existing_service(self):
+        self.others = [{**self.old, "Name": "/previous", "Id": "f01",
+                        "Config": {**self.old["Config"], "Labels": {}},
+                        "State": {"Running": False, "Pid": 0}}]
+        self.old["Mounts"] = [{**self.old["Mounts"][0], "Name": "current-data"}]
+        self.assertIn("current-data", self.preview(78, "--from", "db=previous"))
+
+    def test_from_bind_is_not_a_compose_config(self):
+        self.old["Config"].update(Labels={}, Env=[])
+        self.old["State"] = {"Running": False, "Pid": 0}
+        self.old["Mounts"] = [{"Type": "bind", "Destination": "/data", "Source": "/previous"}]
+        self.image["Config"] = {}
+        self.service.update(volumes=[], configs=[{"source": "settings", "target": "/data"}])
+        self.assertIn("/previous", self.preview(78, "--from", "db=night-mounts-test-db-1"))
+
     def test_volume_with_another_name_after_down(self):
         self.old = None
         labels = {"com.docker.compose.project": "night-mounts-test", "com.docker.compose.volume": "store"}

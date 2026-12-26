@@ -210,7 +210,7 @@ def live_rows(container):
     return list(entries.values())
 
 
-def data_mounts(current, config, service, image, inherit):
+def data_mounts(current, config, service, image, inherit, compose):
     """A planned project file can stand for a live file bind, never a volume."""
     targets = set()
     for key, folder in (("secrets", "/run/secrets/"), ("configs", "/")):
@@ -218,7 +218,7 @@ def data_mounts(current, config, service, image, inherit):
             name = item.get("target") or item["source"]
             targets.add(parts(name if name.startswith("/") else folder + name))
     live = live_rows(current)
-    files = {r.target for r in live if r.kind == "bind" and r.target in targets}
+    files = {r.target for r in live if compose and r.kind == "bind" and r.target in targets}
     old = [r for r in live if r.target not in files]
     planned = planned_rows(config, service, image, old if inherit else [])
     # A file also blocks any mount below it. Compare the resulting tree at

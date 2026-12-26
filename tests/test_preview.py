@@ -478,11 +478,16 @@ class Preview(unittest.TestCase):
                 self.assertNotIn("keep running", warning)
             self.image = None
             self.assertIn("-p blog up -d", self.preview(78))
+            # Changed from image: to build: in the same step: the volume of the old project still tells.
             self.old["Config"]["Image"] = "elsewhere-db"
-            self.preview(0, note=True)
-            self.volumes = [("blog_store", {"com.docker.compose.project": "blog",
-                                            "com.docker.compose.volume": "store"})]
             self.assertIn("-p blog up -d", self.preview(78))
+            self.old["Mounts"][0]["Name"] = "unrelated"
+            self.preview(0, note=True)
+            # A container that had no storage has nothing to lose.
+            self.old["Config"]["Image"], mounts = "blog-db", self.old["Mounts"]
+            self.old["Mounts"] = []
+            self.preview(0, note=True)
+            self.old["Mounts"] = mounts
             home.mkdir()
             self.preview(0, note=True)
 

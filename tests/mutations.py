@@ -28,7 +28,7 @@ FAULTS = [
     ("value", "command.py", "value = words.pop(0)", "value = words[0]"),
     ("moved", "keepmounts", "or not gone(source) or empty(place)", ""),
     ("rename", "keepmounts", "elif project == named_after and gone(home):", "elif False:"),
-    ("build-name", "keepmounts", "or implicit and (", "or False and ("),
+    ("build-name", "keepmounts", "or built and (", "or False and ("),
     ("from-stopped", "keepmounts", 'if current["State"]["Running"] is not False:', "if True:"),
     ("slash", "storage.py", "known = path == path_text(target)", "known = True"),
     ("secret", "storage.py", "r.target not in files", "True"),

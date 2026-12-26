@@ -1,6 +1,6 @@
 # keepmounts
 
-Stops a `docker compose up` that would start a service with an empty folder where its data was.<br>
+A renamed project folder, or a move from PostgreSQL 17 to 18, can start a database empty. keepmounts stops such a `docker compose up`.<br>
 It compares the storage of your existing containers with what Compose would mount next, and starts Compose only if both are the same.
 
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -85,7 +85,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 
 The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. In a build with proofs, the comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
 
-The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
+The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: 36 everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
 
 ## Limits
 

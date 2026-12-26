@@ -64,7 +64,7 @@ There is no note if the image is not here yet or is due for a pull, with `--root
 
 Leave the old container as it is. It still knows where the data is.
 
-**"is from the project ..."** The project has another name, because its folder or `-p` changed. For a service with `build:` and no `image:`, even the image name can change with the folder. If the old folder is gone, a container of the same service can still match by the old image name or by a Compose volume key that it used. Check the container and project names before using the command that is printed. A line `name: ...` at the top of the Compose file keeps the name for good. If both projects have already run, each may have newer data than the other. Save both before you choose one. Never let two databases use the same volume.
+**"is from the project ..."** The project has another name, because its folder or `-p` changed. For a service with `build:` and no `image:`, even the image name can change with the folder. If the old folder is gone, a container of the same service still matches by the old image name, if it had a volume or a folder of the host, or by a volume of the old project that the service still declares. Check the container and project names before using the command that is printed. A line `name: ...` at the top of the Compose file keeps the name for good. If both projects have already run, each may have newer data than the other. Save both before you choose one. Never let two databases use the same volume.
 
 **"could start EMPTY"** The message names the old and the new storage. The lines below it bring the old one back. Look first whether another service uses the same volume.
 

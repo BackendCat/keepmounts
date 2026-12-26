@@ -317,26 +317,13 @@ def repository(image):
     return head + slash + name.partition(":")[0]
 
 
-def project_volumes(project, source):
-    return run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={project}",
-               "--filter", f"label={LABEL}volume={source}").decode().split()
-
-
-def uses_project_volume(other, service):
-    """Match a Compose volume key only if this container actually mounted it."""
-    mounted = {m["Name"] for m in other["Mounts"] if m["Type"] == "volume"}
-    if not mounted:
-        return False
-    return any(mounted.intersection(project_volumes(label(other, "project"), item["source"]))
-               for item in service.get("volumes", [])
-               if item["type"] == "volume" and item.get("source"))
-
-
 def earlier_names(config, key, image, command):
     """Containers that this service left under another project name or another service name."""
     file = compose_file(command)
     service = config["services"][key]
-    implicit = service.get("build") is not None and not service.get("image")
+    # Without image:, Compose names the built image after the project, so the name changes with the folder.
+    built = service.get("build") is not None and not service.get("image")
+    volumes = {item.get("source") for item in service.get("volumes", []) if item["type"] == "volume"}
     for other in containers(service=key):
         same_file = file and label(other, "project.config_files").split(",")[0] == file
         home = label(other, "project.working_dir")
@@ -349,10 +336,11 @@ def earlier_names(config, key, image, command):
         if same_file:
             yield other
         elif project == named_after and gone(home):
-            # Without image: Compose derives the old tag from the old project and service.
             old_image = repository(other["Config"]["Image"])
-            if old_image == repository(image) or implicit and (
-                    old_image in (f"{project}-{key}", f"{project}_{key}") or uses_project_volume(other, service)):
+            mounted = {m.get("Name") for m in other["Mounts"]}
+            if old_image == repository(image) or built and (
+                    mounted & {f"{project}_{source}" for source in volumes}
+                    or mounted and old_image in (f"{project}-{key}", f"{project}_{key}")):
                 yield other
 
     leftover = [c for c in containers(project=config["name"])
@@ -376,7 +364,8 @@ def first_start(config, key, service, command):
         if found or config["volumes"][source].get("external"):
             continue
         fresh.append("volume " + name)
-        before = project_volumes(config["name"], source)
+        before = run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={config['name']}",
+                     "--filter", f"label={LABEL}volume={source}").decode().split()
         require(not before, f"volume {source} was {' and '.join(before)} before, and {name} would be new and empty")
     if fresh:
         print(f"{key}: first start, nothing to compare. New and empty: {', '.join(fresh)}.", file=sys.stderr)

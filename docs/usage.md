@@ -78,7 +78,7 @@ Leave the old container as it is. It still knows where the data is.
 
 **"containers become"** With fewer replicas, an unnamed volume of a removed one stays without a service.
 
-**"is not in the Compose file any more"** Another service of this project runs the same image, and the file no longer has it. If you renamed it, stop the old container or add `--remove-orphans`, so that two services do not write into the same volume.
+**"is not in the Compose file any more"** Stopping the old container prevents simultaneous writes but leaves this warning. Save all orphan data before using `--remove-orphans`.
 
 If the change is what you want, run the same command once with `--override`.
 

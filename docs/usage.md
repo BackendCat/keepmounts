@@ -23,12 +23,12 @@ With `--root`, changes in the other folders of that service are not noticed. For
 
 | Status | Meaning |
 |---|---|
-| 0 | With `--check` or `--after-down`: nothing to report |
+| 0 | Check passed. First-start notes can appear |
 | 78 | It stopped, and Compose was not started. The reason is on standard error |
 | 2 | An option of `keepmounts` itself is wrong. Compose was not started |
 | any other | From Compose |
 
-As soon as Compose runs, the status is its own. A status 78 without the line "Stopped before up" or "keepmounts:" is one of Compose.
+A check can return 78 with just a service message. Once `up` starts, Compose sets the status.
 
 ## Options of Compose
 

@@ -513,7 +513,9 @@ def demo(opts):
 def main(argv):
     opts = settings(argv, __doc__)
     if opts.demo:
-        return demo(opts)
+        demo(opts)
+        sys.stdout.close()  # Report a failed flush here, before interpreter shutdown.
+        return 0
     warnings = preview(opts)
     for warning in warnings:
         print(warning, file=sys.stderr)

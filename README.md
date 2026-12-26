@@ -57,12 +57,14 @@ sudo install keepmounts-0.2.4-linux-x86_64/keepmounts /usr/local/bin/
 Write `keepmounts` in front of `docker compose up`, and leave the rest of the command as it is:
 
 ```bash
+failed=0
 for project in /srv/*/; do
-  cd "$project" && docker compose pull --quiet && keepmounts docker compose up -d
+  cd "$project" && docker compose pull --quiet && keepmounts docker compose up -d || failed=1
 done
+exit "$failed"
 ```
 
-If nothing is wrong, `keepmounts` prints nothing and Compose takes its place, with the same arguments, signals and exit status. Otherwise it prints the reason to standard error and ends with status 78. That project stays as it is, and the loop goes on.
+A refusal gives 78 and leaves that project alone. The loop tries the remaining projects and returns 1 if any step failed.
 
 - `keepmounts --check docker compose up -d` only looks. It never starts anything.
 - `keepmounts --override docker compose up -d` prints the reasons and starts anyway. Use it by hand, for a change that you want, and never in a script.

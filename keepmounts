@@ -3,9 +3,9 @@
 import argparse
 import json
 import os
-from os import stat
 import subprocess
 import sys
+from os import stat
 
 from storage import (Unknown, below, compare_all, covering, identifier, live_rows, parts,
                      path_text, planned_rows, read_json, relevant, require, table)
@@ -96,21 +96,20 @@ def roots(explicit, current, service, image, old):
         return [(parts(paths[0]), parts(paths[-1]))]
 
     requests = []
-    previous = pgdata(current)
-    future = (service.get("environment") or {}).get("PGDATA", pgdata(image))
-    if previous:
-        require(future, "PGDATA disappeared, check the image migration guide and set --root")
-        requests.append((parts(previous), parts(future)))
-
     targets = {r.target for r in old if r.kind in ("volume", "bind")}
     declared = current.get("Volumes") or {}
     require(isinstance(declared, dict), "check the old image volume declarations")
+    entries = table(old)
     for path in declared:
         target = parts(path)
-        require(target in table(old), f"check the missing live mount at {path}")
+        require(target in entries, f"check the missing live mount at {path}")
         targets.add(target)
     for target in sorted(targets):
         requests.append((target, target))
+    previous = pgdata(current)
+    future = (service.get("environment") or {}).get("PGDATA", pgdata(image))
+    if previous and future:
+        requests.append((parts(previous), parts(future)))
     return list(dict.fromkeys(requests))
 
 
@@ -125,7 +124,12 @@ def bind_issues(current, before, after):
     binds = [r for r in after if r.kind == "bind"]
     if not binds:
         return
-    local_host()
+    try:
+        local_host()
+    except Unknown as error:
+        yield str(error)
+        return
+
     for row in binds:
         source = path_text(row.offset)
         target = path_text(row.target)
@@ -134,7 +138,8 @@ def bind_issues(current, before, after):
         except FileNotFoundError:
             action = ("Docker will make an empty folder there" if row.create
                       else "Docker needs that path to exist")
-            yield f"{source} is missing. {action}. Restore the original source for {target}."
+            yield (f"{source} is missing. {action}. "
+                   f"Preserve the running data at {target} before restoring the source.")
             continue
         except OSError:
             yield f"Cannot inspect {source}. Check its permissions and mount on this host."
@@ -209,8 +214,8 @@ def repair(source, target, newrows, path, config):
     line = {"type": "volume", "source": key, "target": path_text(source.target)}
     if source.offset:
         line["volume"] = {"subpath": "/".join(source.offset)}
-    return ("Pin the old volume at the top level and restore the service mount\n  volumes: {"
-            + key + ": {external: true, name: " + yaml(source.name) + "}}\n    - " + yaml(line))
+    return ("Under top-level volumes add\n    " + key + ": {external: true, name: "
+            + yaml(source.name) + "}\n  Under the service's volumes use\n    - " + yaml(line))
 
 
 def visible(old, newrows):
@@ -225,7 +230,7 @@ def visible(old, newrows):
 
 def image_changes(current, image, old, new):
     # VOLUME is evidence of a new destination, not an application setting.
-    if pgdata(current) or not old:
+    if not old:
         return
     previous = set(current.get("Volumes") or {})
     for path in sorted(set(image.get("Volumes") or {}) - previous):
@@ -243,6 +248,7 @@ def image_changes(current, image, old, new):
 
 
 def changes(oldrows, newrows, requests, config):
+    reported = set()
     for oldroot, newroot, old, new in compare_all(oldrows, newrows, requests):
         if oldroot != newroot:
             yield (f"The data folder moves from {path_text(oldroot)} to {path_text(newroot)}. "
@@ -251,6 +257,9 @@ def changes(oldrows, newrows, requests, config):
             continue
         source = covering(oldrows, old.target) or old
         target = covering(newrows, new.target)
+        if (source, target) in reported:
+            continue
+        reported.add((source, target))
         advice = repair(source, target, newrows, new.target, config)
         yield (f"{path_text(new.target)} could start EMPTY. Old storage is {old.show()}. "
                f"New storage is {new.show()}." + visible(old, newrows) + "\n  " + advice)
@@ -313,7 +322,12 @@ def check(config, key, service, opts):
     requests = roots(explicit, current["Config"], service, image, old)
     issues = report(current, old, new, requests, config, bool(explicit))
     if not explicit:
-        issues.extend(image_changes(current["Config"], image, old, new))
+        previous_dir = pgdata(current["Config"])
+        future_dir = (service.get("environment") or {}).get("PGDATA", pgdata(image))
+        if bool(previous_dir) != bool(future_dir):
+            issues.append("PGDATA appeared or disappeared. Check the migration guide and set --root.")
+        if not previous_dir or previous_dir == future_dir:
+            issues.extend(image_changes(current["Config"], image, old, new))
     if previous != project:
         issues.insert(0, f"Project changed. Keep docker compose -p {previous} up -d to avoid two writers.")
     return issues
@@ -357,6 +371,8 @@ def main(argv):
     for warning in warnings:
         print(warning, file=sys.stderr)
     if warnings and not opts.override:
+        if not (opts.check or opts.after_down):
+            print("Stopped before up. Preserve both copies if either has new writes.", file=sys.stderr)
         return STOP
     if opts.check or opts.after_down:
         return 0

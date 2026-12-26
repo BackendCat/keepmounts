@@ -62,19 +62,23 @@ class Preview(unittest.TestCase):
 
     def test_live_subpath(self):
         self.old["HostConfig"]["Mounts"] = [{"Target": "/data", "VolumeOptions": {"Subpath": "blue"}}]
-        self.assertIn("blue/db", self.preview(78))
+        self.assertIn("blue", self.preview(78))
+        self.assertIn("blue/db", self.preview(78, "--root", "db=/data/db"))
         self.service["volumes"][0].update(target="/data/db", volume={"subpath": "blue/db"})
         self.preview(0, "--root", "db=/data/db")
 
     def test_changed_offsets(self):
         self.service["volumes"][0]["volume"] = {"subpath": "blue"}
-        self.assertIn("blue/db", self.preview(78))
+        self.assertIn("blue", self.preview(78))
+        self.assertIn("blue/db", self.preview(78, "--root", "db=/data/db"))
         self.service["volumes"][0]["volume"] = {"nocopy": True}
         self.preview(0)
 
     def test_identity_and_repair(self):
         self.config["volumes"]["store"]["name"] = "night-mounts-other"
-        self.assertIn('external: true\n    name: "night-mounts-disk"', self.preview(78))
+        message = self.preview(78)
+        self.assertIn('external: true\n    name: "night-mounts-disk"', message)
+        self.assertEqual(message.count("external: true"), 1)
 
     def test_anonymous(self):
         del self.service["volumes"][0]["source"]
@@ -94,7 +98,8 @@ class Preview(unittest.TestCase):
         self.image["Config"].update(Env=["PGDATA=/other/db"], Volumes={"/other": {}})
         self.assertIn("migration", self.preview(78))
         self.service["environment"] = {"PGDATA": "/data/db"}
-        self.preview(0)
+        self.assertIn("now declares", self.preview(78))
+        self.preview(0, "--root", "db=/data/db")
 
     def run_command(self, *options, status=37):
         errors = io.StringIO()
@@ -171,6 +176,25 @@ class Preview(unittest.TestCase):
         self.bind("/made-up-keepmounts-path")
         with patch.dict(main.__globals__, stat=Mock(side_effect=FileNotFoundError())):
             self.assertIn("is missing", self.preview(78))
+
+    def test_image_declaration_missing_from_live_mounts(self):
+        self.old["Config"]["Volumes"] = {"/missing": {}}
+        self.assertIn("/missing", self.preview(78))
+
+    def test_pgdata_disappears(self):
+        self.image["Config"]["Env"] = []
+        self.assertIn("PGDATA", self.preview(78))
+
+    def test_plain_stateless_service(self):
+        self.old["Mounts"] = []
+        self.old["Config"]["Env"] = []
+        self.image["Config"]["Env"] = []
+        self.service["volumes"] = []
+        self.preview(0)
+
+    def test_relocated_old_storage(self):
+        self.service["volumes"][0]["target"] = "/elsewhere"
+        self.assertIn("visible at /elsewhere", self.preview(78))
 
     def test_external_driver(self):
         self.config["volumes"]["store"]["external"] = True

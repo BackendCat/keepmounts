@@ -20,7 +20,7 @@ def require(condition, reason):
 
 def parts(path, absolute=True):
     require(isinstance(path, str) and path.startswith("/") == absolute, "expected a canonical path")
-    require(not any(ord(c) < 32 or ord(c) == 127 for c in path), "control character in path")
+    require(not any(not c.isprintable() for c in path), "control character in path")
     if path == ("/" if absolute else ""):
         return ()
     names = tuple(path[int(absolute):].split("/"))
@@ -99,7 +99,7 @@ def executable():
         return os.environ.get("MOUNTTRACE_CORE", default), ()
     with zipfile.ZipFile(archive) as bundle:
         binary = bundle.read("locations")
-    fd = os.memfd_create("keepmounts", os.MFD_CLOEXEC | getattr(os, "MFD_EXEC", 0))
+    fd = os.memfd_create("keepmounts", os.MFD_CLOEXEC)
     with os.fdopen(fd, "wb", closefd=False) as out:
         out.write(binary)
     return f"/proc/self/fd/{fd}", (fd,)

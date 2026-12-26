@@ -70,7 +70,7 @@ Leave the old container as it is. It still knows where the data is.
 
 **"is missing"** A folder of the host is not there. Mount the disk, or correct the path. With `bind: {create_host_path: false}` in the long form of a mount, Docker does not make an empty folder in such a case.
 
-**"is another folder now"** The container has the earlier folder open, and the path leads to another one. If the earlier one was deleted, only the running container still has its files. Save them before you stop it, with the line that is printed. It needs `tar` in the image. Do not use `docker cp` here: it opens the path again and copies the new folder.
+**"is another folder now"** The path changed. Only the running container may still see the old files. Use the printed command with a fresh archive name and `tar` in the image. Verify the exit status and archive before stopping the container. `docker cp` reopens the path and copies the new folder.
 
 **"The data folder moves"** or **"The image now declares"** The new image keeps its data in another place. Read its upgrade guide. Another mount alone does not upgrade a database.
 

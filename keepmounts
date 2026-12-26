@@ -117,7 +117,7 @@ def bind_issues(current, before, after):
         if not current["State"]["Running"]:
             return ""
         words = ["docker", "exec", current["Name"].lstrip("/"), "tar", "-C", path_text(target), "-cf", "-", "."]
-        return f"\n  If only the container still has the files, save them with\n  {shlex.join(words)} > saved.tar"
+        return f"\n  If only the container still has the files, save them with\n  (set -C && {shlex.join(words)} > saved.tar)"
 
     for row in binds:
         source = path_text(row.offset)

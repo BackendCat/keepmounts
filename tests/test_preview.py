@@ -73,6 +73,20 @@ class Preview(unittest.TestCase):
         self.assertEqual(bool(errors.getvalue()), expected != 0 or note)
         return errors.getvalue()
 
+    def test_rescue_protects_an_existing_copy(self):
+        import subprocess
+        self.bind("/missing-volume")
+        with patch.dict(main.__globals__, stat=Mock(side_effect=FileNotFoundError())):
+            warning = self.preview(78)
+        line, = [s for s in warning.splitlines() if "docker exec" in s]
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder, "saved.tar")
+            target.write_bytes(b"first copy")
+            result = subprocess.run(["/bin/sh", "-c", "docker() { return 22; }\n" + line],
+                                    cwd=folder, capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(target.read_bytes(), b"first copy")
+
     def test_many_volumes_of_an_image(self):
         self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
         self.old["Mounts"], self.old["HostConfig"] = [], {"Tmpfs": {"/tmp": ""}}

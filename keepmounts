@@ -242,8 +242,6 @@ def visible(old, newrows):
 
 def image_changes(current, image, old, new):
     # VOLUME is evidence of a new destination, not an application setting.
-    if not old:
-        return
     previous = set(current.get("Volumes") or {})
     for path in sorted(set(image.get("Volumes") or {}) - previous):
         target = parts(path)
@@ -253,6 +251,9 @@ def image_changes(current, image, old, new):
             continue
         sources = [r for r in old if path_text(r.target) in previous or
                    (not previous and r.kind in ("bind", "volume"))]
+        if not sources:
+            yield (f"The image now declares {path} on {future.show()}. "
+                   "Copy any files there out of the old container before replacing it.")
         for row in sources:
             yield (f"The image now declares {path} on {future.show()}. "
                    f"{path_text(row.target)} used {row.show()}." + visible(row, new)

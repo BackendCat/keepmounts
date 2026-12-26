@@ -87,12 +87,20 @@ class Preview(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(target.read_bytes(), b"first copy")
 
+    def test_image_adds_first_volume(self):
+        self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
+        self.old["Mounts"] = self.service["volumes"] = []
+        self.image["Config"]["Volumes"] = {"/data": {}}
+        self.assertIn("/data", self.preview(78))
+
     def test_many_volumes_of_an_image(self):
         self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
         self.old["Mounts"], self.old["HostConfig"] = [], {"Tmpfs": {"/tmp": ""}}
         self.service.update(volumes=[], tmpfs=["/tmp"])
         self.image["Config"]["Volumes"] = {f"/v{i}": {} for i in range(254)}
-        self.preview(0)
+        warnings = self.preview(78)
+        self.assertIn("/v253", warnings)
+        self.assertNotIn("too many mount targets", warnings)
         self.image["Config"]["Volumes"]["/v254"] = {}
         self.assertIn("too many mount targets", self.preview(78))
 

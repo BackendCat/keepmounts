@@ -7,7 +7,7 @@ It compares the storage of your existing containers with what Compose would moun
 [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-You need Compose 2.17+ and Python 3.10+. On a Mac, host bind mounts stop the check even with `--override`.
+Use Docker CLI, Compose 2.17+ and Python 3.10+. On a Mac, host bind mounts stop the check even with `--override`.
 
 ## Example
 

@@ -2,7 +2,7 @@
 
     keepmounts [OPTIONS] docker compose [PROJECT OPTIONS] up [UP OPTIONS] [SERVICE...]
 
-`docker-compose` works in place of `docker compose`, if it is version 2.17 or later. Run the command in the folder of the project, as the user who runs Compose there, or as root.
+Run in the project folder as the Compose user. Even standalone `docker-compose` 2.17+ needs the Docker CLI for inspection.
 
 ## Options
 

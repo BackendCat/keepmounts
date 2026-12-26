@@ -1,0 +1,91 @@
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from native.Bool use eqb
+
+-- A target lists components from leaf to root, relative to the data folder.
+-- A location starts with the storage id and descends from its root.
+abbrev pub Path : Type 0
+Path = List ℕ
+
+abbrev pub Plan : Type 0
+Plan = List (Path × Path)
+
+abbrev pub equal : Path → Path → Bool
+equal [] [] = true
+equal [] (_ ∷ _) = false
+equal (_ ∷ _) [] = false
+equal (x ∷ xs) (y ∷ ys) = eqb x y && equal xs ys
+
+abbrev pub install : Plan → Path → Path → Path
+install [] p inherited = inherited
+install ((target, place) ∷ rest) p inherited =
+    cond (equal target p) place (install rest p inherited)
+
+abbrev pub resolve : Plan → Path → Path
+resolve rows [] = install rows [] []
+resolve rows (x ∷ parent) =
+    install rows (x ∷ parent) (resolve rows parent ++ [ x ])
+
+abbrev pub agrees : Plan → Plan → Path → Bool
+agrees a b p = equal (resolve a p) (resolve b p)
+
+abbrev pub checks : Plan → Plan → Plan → Bool
+checks a b [] = true
+checks a b ((p, _) ∷ rest) = agrees a b p && checks a b rest
+
+abbrev pub same : Plan → Plan → Bool
+same a b = agrees a b [] && (checks a b a && checks a b b)
+
+equal_refl : (p : Path) → equal p p ≡ true
+equal_refl [] = refl
+equal_refl (x ∷ xs) = grind (equal_refl xs)
+
+equal_sound : (p q : Path) → equal p q ≡ true → p ≡ q
+equal_sound [] [] e = refl
+equal_sound [] (y ∷ ys) e = grind e
+equal_sound (x ∷ xs) [] e = grind e
+equal_sound (x ∷ xs) (y ∷ ys) e =
+    let tail : xs ≡ ys = equal_sound xs ys (grind e) in grind (e, tail)
+
+At : Plan → Plan → Path → Type 0
+At a b p = resolve a p ≡ resolve b p
+
+point : (a b : Plan) (p : Path) → agrees a b p ≡ true → At a b p
+unfolding At
+point a b p e = equal_sound (resolve a p) (resolve b p) e
+
+-- Either this path was compared, or no row changes its inherited location.
+boundary : (a b rows : Plan) (p d : Path) → checks a b rows ≡ true
+    → At a b p ⊎ (install rows p d ≡ d)
+boundary a b [] p d ok = inr refl
+boundary a b ((q, v) ∷ rest) p d ok =
+    go (equal q p) refl (boundary a b rest p d (grind ok))
+  where
+    go : (hit : Bool) → equal q p ≡ hit → (At a b p ⊎ (install rest p d ≡ d)) → At a b p ⊎ (cond hit v (install rest p d) ≡ d)
+    go true e tail = inl (rw (← equal_sound q p e) (point a b q (grind ok)))
+    go false e tail = tail
+
+pub sound : (a b : Plan) → same a b ≡ true → (p : Path) → resolve a p ≡ resolve b p
+unfolding At
+sound a b ok [] = point a b [] (grind ok)
+sound a b ok (x ∷ p) =
+    elim (boundary a b a (x ∷ p) (resolve a p ++ [ x ]) (grind ok)) [
+      inl hit ↦ hit
+    | inr left ↦ elim (boundary a b b (x ∷ p) (resolve b p ++ [ x ]) (grind ok)) [
+        inl hit ↦ hit
+      | inr right ↦ left ∙ ap (λ d. d ++ [ x ]) (sound a b ok p) ∙ sym right ] ]
+
+all_checked : (a b rows : Plan) → ((p : Path) → resolve a p ≡ resolve b p) → checks a b rows ≡ true
+all_checked a b [] every = refl
+all_checked a b ((q, v) ∷ rest) every =
+    rw (every q, equal_refl (resolve b q), all_checked a b rest every) refl
+
+pub complete : (a b : Plan) → ((p : Path) → resolve a p ≡ resolve b p) → same a b ≡ true
+complete a b every =
+    rw (every [], equal_refl (resolve b []), all_checked a b a every, all_checked a b b every) refl
+
+pub exact : (a b : Plan) → (same a b ≡ true) ↔ ((p : Path) → resolve a p ≡ resolve b p)
+exact a b = (sound a b, complete a b)

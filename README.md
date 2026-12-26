@@ -36,7 +36,7 @@ For these files set `file` as in [Download and check](docs/portable.md#download-
 
 ### Proved build
 
-These lines download the program and print the example, without Docker:
+These lines download the program and print the example without Docker. A successful `--demo` exits with 0. A real refusal exits with 78.
 
 <!-- script -->
 ```bash

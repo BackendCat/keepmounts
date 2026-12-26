@@ -372,6 +372,24 @@ def local_image(service, name, command):
     return image["Config"] or {}
 
 
+def first_pgdata(config, service, name, command):
+    """Best effort only. A first start can still build or pull a missing image."""
+    try:
+        image = local_image(service, name, command)
+        path = (service.get("environment") or {}).get("PGDATA", pgdata(image))
+        if not path:
+            return
+        target = parts(path)
+        row = covering(planned_rows(config, service, image, []), target)
+    except MALFORMED + (OSError, subprocess.TimeoutExpired):
+        return
+    if row and row.kind in ("bind", "volume"):
+        return
+    where = row.show() + " at " + path_text(row.target) if row else "the container filesystem"
+    return (f"PGDATA {path_text(target)} uses {where}. After down and up, the database may be missing. "
+            "Check the image guide and mount a named volume or host folder for PGDATA.")
+
+
 def check(config, key, service, opts):
     project = identifier(config["name"])
     if service.get("provider"):
@@ -390,6 +408,10 @@ def check(config, key, service, opts):
         found = found or list(earlier_names(config, key, name, opts.command))
     if not found:
         first_start(config, key, service, opts.command)
+        if key not in opts.root:
+            note = first_pgdata(config, service, name, opts.command)
+            if note:
+                print(f"{key}: first start, {note}", file=sys.stderr)
         return
 
     image = local_image(service, name, opts.command)

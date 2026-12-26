@@ -6,6 +6,12 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 FAULTS = [
+    ("initial", "keepmounts", "if key not in opts.root:", "if False:"),
+    ("initial-status", "keepmounts", 'print(f"{key}: first start, {note}", file=sys.stderr)', 'yield note'),
+    ("initial-override", "keepmounts", 'path = (service.get("environment") or {}).get("PGDATA", pgdata(image))', 'path = pgdata(image)'),
+    ("initial-parent", "keepmounts", 'if row and row.kind in ("bind", "volume"):', 'if row:'),
+    ("initial-layer", "keepmounts", 'if row and row.kind in ("bind", "volume"):', 'if not row or row.kind in ("bind", "volume"):'),
+
     ("subpath", "storage.py", 'opts.get("Subpath", m.get("Subpath", ""))', '""'),
     ("exit", "keepmounts", "if warnings and not opts.override:", "if False:"),
     ("renew", "keepmounts", 'old if ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))',

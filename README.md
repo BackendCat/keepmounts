@@ -32,16 +32,16 @@ These lines download the program and print the example, without Docker:
 
 <!-- script -->
 ```bash
-curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.1.0/keepmounts-0.1.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum --check --quiet keepmounts-0.1.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf keepmounts-0.1.0-linux-x86_64.tar.gz &&
-  ./keepmounts-0.1.0-linux-x86_64/keepmounts --demo
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.0/keepmounts-0.2.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.2.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.2.0-linux-x86_64.tar.gz &&
+  ./keepmounts-0.2.0-linux-x86_64/keepmounts --demo
 ```
 
 Then put it where your scripts find it:
 
 ```bash
-sudo install keepmounts-0.1.0-linux-x86_64/keepmounts /usr/local/bin/
+sudo install keepmounts-0.2.0-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
 ## In an update script
@@ -59,6 +59,8 @@ If nothing is wrong, `keepmounts` prints nothing and Compose takes its place, wi
 - `keepmounts --check docker compose up -d` only looks. It never starts anything.
 - `keepmounts --override docker compose up -d` prints the reasons and starts anyway. Use it by hand, for a change that you want, and never in a script.
 - At the first start of a service there is nothing to compare. It prints which volumes and folders will be new, and starts.
+
+On a first start, check standard error before loading a database. With the image already local, `keepmounts --check docker compose up` can tell you that `PGDATA` would use an anonymous volume, memory or the container filesystem. A named volume at the wrong path does not protect it. This note alone does not block a start. [How to check the path](docs/usage.md#first-start).
 
 Do not run `docker compose down` before `up` in a script. It removes the containers, and they are the record of where the data was.
 

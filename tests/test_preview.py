@@ -73,6 +73,50 @@ class Preview(unittest.TestCase):
         self.assertEqual(bool(errors.getvalue()), expected != 0 or note)
         return errors.getvalue()
 
+    def test_first_pgdata_under_anonymous_parent(self):
+        self.old = None
+        self.image["Config"].update(Volumes={"/pg": {}}, Env=["PGDATA=/pg/18/docker"])
+        self.service["volumes"][0]["target"] = "/pg/data"
+        text = self.preview(0, note=True)
+        self.assertIn("PGDATA /pg/18/docker", text)
+        self.assertIn("anonymous volume at /pg", text)
+        self.assertIn("down", text)
+        self.assertIn("New and empty:", text)
+        self.service["environment"] = {"PGDATA": "/pg/data/db"}
+        self.assertNotIn("PGDATA", self.preview(0, note=True))
+        self.service["environment"] = {"PGDATA": "/pg/data2"}
+        self.assertIn("anonymous volume", self.preview(0, note=True))
+
+    def test_first_pgdata_in_layer_or_memory(self):
+        self.old = None
+        self.volumes = [("night-mounts-disk", {})]
+        self.service["environment"] = {"PGDATA": "/tmp/db"}
+        self.assertIn("container filesystem", self.preview(0, note=True))
+        self.service["tmpfs"] = ["/tmp"]
+        self.assertIn("tmpfs", self.preview(0, note=True))
+        self.preview(0, "--root", "db=/data")
+
+    def test_first_pgdata_inside_bind_or_shadow(self):
+        self.old = None
+        self.service["volumes"] = [{"type": "bind", "target": "/data", "source": "/"}]
+        self.preview(0)
+        self.image["Config"]["Volumes"] = {"/data/db": {}}
+        self.assertIn("anonymous volume at /data/db", self.preview(0, note=True))
+        self.image["Config"]["Env"] = []
+        self.preview(0)
+
+    def test_first_pgdata_needs_a_local_image(self):
+        self.old = None
+        self.service["volumes"] = []
+        self.image = None
+        self.preview(0)
+        self.image = {"Config": {"Env": ["PGDATA=/db"]}}
+        self.preview(0, extra=["--pull", "always"])
+        code, execute, text = self.run_command()
+        self.assertIn("PGDATA /db", text)
+        self.assertEqual(code, 37)
+        execute.assert_called_once_with("docker", command)
+
     def test_shadow_and_sibling(self):
         self.service["volumes"].append({"type": "tmpfs", "target": "/data/db2"})
         self.preview(0, "--root", "db=/data/db")

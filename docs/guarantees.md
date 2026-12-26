@@ -15,6 +15,7 @@ A program that stops everything would keep most of these promises. So the page a
 | A new image that keeps its data in another `VOLUME` or `PGDATA` stops it | tests, with the declarations of 34 public images | `tests/updates.py`, `tests/losses.py` |
 | A new mount over a part of the old data stops it | proof, and tests for reading the mounts | `subtree`, `tests/losses.py` child |
 | With the right to look into the container, a folder that was replaced under the same name stops it | tests | `tests/everyday.py` folder_replaced |
+| On first start it notes PGDATA in an anonymous volume, tmpfs or the container layer when the local image and layout are understood | tests | `test_preview.py` first_pgdata cases, [limits](usage.md#first-start) |
 | Without a container to compare with, it says which storage will be new | tests | `tests/everyday.py` first_start, after_down |
 
 ## Start what is fine

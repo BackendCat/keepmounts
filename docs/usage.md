@@ -41,6 +41,14 @@ All options before `up` work, and all options of `up` except these:
 
 An image with the tag `latest` needs nothing special. `up` does not pull an image that is already there.
 
+## First start
+
+After a pull or build, run `keepmounts --check docker compose up`. For example, with PostgreSQL 18 the image may put the database under `/var/lib/postgresql/18/docker`. A volume at `/var/lib/postgresql/data` misses it. An image can also refuse to start with that layout. Check the [image guide](https://hub.docker.com/_/postgres). For a new database mount the intended named volume or host folder at the recommended path. For an existing one, save the old data and follow the upgrade guide first.
+
+The note uses the service's PGDATA setting if present, then the local image's. The deepest mount on that path wins. A tmpfs can lose files even on a restart. Compose normally keeps an anonymous volume on recreation but cannot reattach it by name after down. A disposable database can be intentional, so the note goes to standard error and leaves the status alone.
+
+This extra check is best effort. There is no comparison without an earlier container. It skips a service narrowed with `--root`, a missing or unreadable image, an image due for a pull, and layouts it cannot read. It assumes an absolute PGDATA and cannot see where an application actually writes.
+
 ## After a stop
 
 Leave the old container as it is. It still knows where the data is.

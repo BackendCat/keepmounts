@@ -454,7 +454,7 @@ def after_down(p):
     p.write("data:/d", volumes={"data": {}})
     p.up()
     p.marker("write")
-    docker("rm", "-f", *p.ids())
+    docker("rm", "-fv", *p.ids())
     p.write("data:/d", volumes={"data": {"name": p.name + "_other"}})
     p.expect(78, say=p.name + "_data before")
     p.write("data:/d", volumes={"data": {}})

@@ -2,14 +2,27 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+from Rattle.strict.crate.needs use unique-loop-i-preserved-goal, unique-returns-then-not-unique-2-goal
+from Rattle.strict.crate.proofs.Laws use none-in-part, one-more, one-more-name, weighs
+from RattleGenerated.Prelude use inl, inr, ◌+◌, ◌≡◌
 
-from Rattle.strict.crate.needs use unique-returns-in-Object-goal
-from RattleGenerated.Prelude use List, [], length, ℕ, ◌<◌, ◌≡◌, ◌∷◌, refl
+pub mod Laws
 
-pub ruleset default_tactic = (auto, with_elements, with_lists)
-empty {ℓ} : {A : Type ℓ} (xs : List A) → length xs < 1 → xs ≡ []
-empty [] h = refl
-empty (x ∷ xs) h = absurd omega
+pub ruleset default_tactic = (auto, with_elements, with_lists, with_maps, weighs)
 
-pub unique-returns-in-Object {𝓁} : unique-returns-in-Object-goal {𝓁}
-unique-returns-in-Object known = grind (empty known.loop-rest.rest.now known.if-len-ge1.is)
+pub unique-returns-then-not-unique-2 {𝓁} : unique-returns-then-not-unique-2-goal {𝓁}
+unique-returns-then-not-unique-2 known =
+  let all = known.in-Object.field-0 in
+  let next : known.i.result + 1 ≡ known.loop-i.i = grind in
+  let this = one-more all known.i.result known.element-value.value grind in
+  let earlier = none-in-part all known.i.result in
+  grind (this, next, earlier, known.loop-i.invariant)
+
+pub unique-loop-i-preserved {𝓁} : unique-loop-i-preserved-goal {𝓁}
+unique-loop-i-preserved known =
+  let all = known.in-Object.field-0 in
+  let next : known.i.result + 1 ≡ known.loop-i.i = grind in
+  let this = one-more all known.i.result known.element-value.value grind in
+  let names = one-more-name all known.i.result known.element-value.value grind in
+  grind (this, next, names, known.loop-i.invariant)

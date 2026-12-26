@@ -7,6 +7,7 @@
 - The proved x86-64 Linux archive ships independently.
 
 - Stop at a service with more than 255 mounts also if no old data has to be compared. An image that declares 12,000 volumes took 19 seconds.
+- Look for a repeated name in an answer of Docker or Compose in time in proportion to its size.
 
 ## 0.2.0
 

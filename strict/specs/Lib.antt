@@ -14,11 +14,19 @@ from native.Bool use leb, eqb
 from Rattle.coilson.specs.Find use member_of
 from Rattle.coilson.specs.Read use read, AreUtf8
 from std.Path use ◌≡◌
+from Rattle.core.specs.Traits.Cmp use list_eq, is_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use Set, has
 
 abbrev pub fresh : List ℕ → Members → Bool
 fresh key member-nil = true
 fresh key (member-cons (member-make name _) rest) =
   cond (eqb (length name) (length key) && starts_with eqb name key) false (fresh key rest)
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same = list_eq (λ x y. is_eq (nat_cmp x y))
+
+abbrev pub holds : Set (List ℕ) → List ℕ → Bool
+holds names name = has names (same name)
 
 -- Compare decoded names, including in members outside the claims.
 abbrev mutual

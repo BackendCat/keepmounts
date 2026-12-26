@@ -9,10 +9,11 @@ from Rattle.coilson.types use
   tree-Json-Object-pair-list-cons as member-cons, tree-Json-Object-pair-list-nil as member-nil,
   tree-Json-Object-pair-make as member-make, tree-Json-list as Items,
   tree-Json-list-cons as item-cons, tree-Json-list-nil as item-nil
-from Rattle.strict.crate.given use fresh-given, unique-given
-from Rattle.strict.specs use fresh as absent, fields, elements
+from Rattle.strict.crate.given use unique-given
+from Rattle.strict.specs use fresh as absent, fields, elements, holds
 from RattleOwnership.References use RefValue
 from native.List use length, get_elem?
+from RattleGenerated.Prelude use drop, not, true
 from std.List use List, []
 from std.Option use some
 from std.Logic use ◌≢◌
@@ -38,18 +39,14 @@ abbrev mutual
 abbrev pub unique-size : RefValue Json → ℕ
 unique-size value = size value.now
 
-abbrev pub fresh {𝓁} : fresh-given {𝓁, _}
-fresh = record {
-  loop-name = λ now. absent now.key.now (pairs now.name-iterator) ≡ absent now.key.now (pairs now.fields.now);
-}
-
 abbrev pub unique {𝓁} : unique-given {𝓁, _}
 unique = record {
   loop-item = λ now.
     (elements (items now.item-iterator) ≡ elements (items now.items.now))
     × (count (items now.item-iterator) ≤ count (items now.items.now));
-  loop-rest = λ now.
-    (fields (pairs now.rest.now) ≡ fields (pairs now.fields.now))
-    × (width (pairs now.rest.now) ≤ width (pairs now.fields.now));
-  loop-rest-measure = λ now. length now.rest;
+  loop-i = λ now.
+    (now.i ≤ length now.fields.now)
+    × (fields (pairs (drop now.i now.fields.now)) ≡ true)
+    × ((name : List ℕ) → holds now.later name ≡ not (absent name (pairs (drop now.i now.fields.now))));
+  loop-i-measure = λ now. now.i;
 }

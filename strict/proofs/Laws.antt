@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Laws ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Option, Some, None, [], cond, drop, eqb, false, length, not, take, true, refl, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌||◌,
+    ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.coilson.types use tree-Json as Json, tree-Json-Object-pair-list-back as pairs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.strict.crate.invariants use size, width
+from Rattle.strict.specs use fields, fresh, same, unique
+from native.List use get_elem?
+
+abbrev pub is : List ℕ → List ℕ → Bool
+is name key = eqb (length name) (length key) && starts_with eqb name key
+
+pub is-same : (name key : List ℕ) → same key name ≡ is name key
+is-same [] [] = refl
+is-same [] (y ∷ key) = grind
+is-same (x ∷ name) [] = grind
+is-same (x ∷ name) (y ∷ key) = grind (is-same name key)
+
+pub weighs : (all : List (List ℕ × Json)) (i : ℕ) (it : List ℕ × Json)
+    → get_elem? all i ≡ Some it → size it.1 ≤ width (pairs all)
+weighs [] i it at = grind
+weighs (x ∷ all) zero it at = grind
+weighs (x ∷ all) (suc i) it at = grind (weighs all i it at)
+
+pub none-in-part : (all : List (List ℕ × Json)) (i : ℕ)
+    → fields (pairs (drop i all)) ≡ false → fields (pairs all) ≡ false
+none-in-part all zero part = part
+none-in-part [] (suc i) part = part
+none-in-part (x ∷ all) (suc i) part = grind (none-in-part all i part)
+
+pub one-more : (all : List (List ℕ × Json)) (i : ℕ) (it : List ℕ × Json) → get_elem? all i ≡ Some it
+    → fields (pairs (drop i all))
+      ≡ ((fresh it.0 (pairs (drop (i + 1) all)) && unique it.1) && fields (pairs (drop (i + 1) all)))
+one-more all i it at = grind (drop_next all i at)
+
+pub one-more-name : (all : List (List ℕ × Json)) (i : ℕ) (it : List ℕ × Json) → get_elem? all i ≡ Some it
+    → (other : List ℕ)
+    → not (fresh other (pairs (drop i all))) ≡ (same other it.0 || not (fresh other (pairs (drop (i + 1) all))))
+one-more-name all i it at other = grind (drop_next all i at, is-same it.0 other)

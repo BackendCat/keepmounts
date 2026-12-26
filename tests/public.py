@@ -37,9 +37,9 @@ def download(folder):
         source = f"{EXAMPLES}/examples/{app}/docker-compose.yml"
         if app == "nextcloud":
             source = NEXTCLOUD + "/.examples/docker-compose/insecure/mariadb/apache/compose.yaml"
-        subprocess.run(["curl", "-qfsSL", "--max-time", "25", "--retry", "2",
+        subprocess.run(["curl", "-qfsSL", "--max-time", "25", "--retry", "5", "--retry-delay", "5", "--retry-all-errors",
                         "https://raw.githubusercontent.com/" + source,
-                        "-o", folder / (app + ".yml")], check=True, timeout=85)
+                        "-o", folder / (app + ".yml")], check=True, timeout=200)
 
 
 def isolated(app, raw):

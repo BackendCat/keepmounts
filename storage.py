@@ -70,6 +70,8 @@ class Mount:
         if self.kind == "volume":
             return "volume " + self.name + (path_text(self.offset) if self.offset else "")
         if self.kind == "project":
+            if self.name == "blocked":
+                return "a project file (config or secret) blocking a mount"
             return "a project file (config or secret)"
         if self.kind == "anonymous":
             return "a new anonymous volume"

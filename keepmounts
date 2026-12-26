@@ -196,6 +196,8 @@ def yaml(value):
 
 def repair(source, target, newrows, path, config):
     if target and target.kind == "project":
+        if target.name == "blocked":
+            return "Move the config or secret outside the mount path and check again."
         return "Move the config or secret to a different path and restore the volume mount."
     if target and len(target.target) > len(source.target):
         parent = covering([row for row in newrows if row != target], path)

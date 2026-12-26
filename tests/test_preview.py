@@ -372,17 +372,17 @@ class Preview(unittest.TestCase):
         self.old["Mounts"][0]["Destination"] = "/data/db"
         self.service["volumes"][0]["target"] = "/data/db"
         self.service["configs"] = [{"source": "settings", "target": "/data"}]
-        self.assertIn("project file", self.preview(78))
+        self.assertIn("blocking a mount", self.preview(78))
 
     def test_config_blocks_new_child_mount(self):
         with tempfile.TemporaryDirectory() as folder:
             self.bind(folder)
             self.service["volumes"].append({"type": "volume", "target": "/data/x/y"})
             self.service["configs"] = [{"source": "settings", "target": "/data/x"}]
-            self.assertIn("project file", self.preview(78))
+            self.assertIn("blocking a mount", self.preview(78))
 
             self.old["Mounts"].append({"Type": "bind", "Destination": "/data/x", "Source": "/made/up"})
-            self.assertIn("project file", self.preview(78))
+            self.assertIn("blocking a mount", self.preview(78))
 
     def test_project_file_at_a_moved_volume(self):
         self.old["Mounts"][0]["Destination"] = "/data/db"

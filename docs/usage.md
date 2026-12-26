@@ -1,84 +1,79 @@
 # Command guide
 
-Run in the project directory while the service is running. Use one
-local Linux daemon and one running container per selected service.
-Keep the project name stable. A new project might already have its own
-running container under the predicted name. Check that it really is the
-predecessor. The command does no discovery across projects.
+    keepmounts [OPTIONS] docker compose [PROJECT OPTIONS] up [UP OPTIONS] [SERVICE...]
 
-    keepmounts [OPTIONS] docker compose [PROJECT OPTIONS] up [UP OPTIONS] [SERVICES...]
+`docker-compose` works in place of `docker compose`, if it is version 2.17 or later. Run the command in the folder of the project, as the user who runs Compose there, or as root.
 
-Use a local image named by digest or a specific tag with normal
-pull-if-missing behavior. For a floating tag or a policy that can pull,
-run `docker compose pull` first, then use `up --pull never`. A service
-with `pull_policy: never` also works. Use the same project options for
-both calls. A build or a platform choice needs a separate manual check.
+## Options
 
-## Choose a check
+| Option | What it does |
+|---|---|
+| `--check` | Only looks. It never starts anything |
+| `--override` | Prints the reasons and starts anyway |
+| `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
+| `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
+| `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
+| `--root SERVICE=/OLD,/NEW` | The same, if the folder moves from `/OLD` to `/NEW` |
+| `--demo` | Shows a stop, without Docker |
+| `--version`, `--help` | Print and end |
 
-    keepmounts --check docker compose -f stack.yaml up -d
-    keepmounts --from db=old-db-1 docker compose -p moved up -d db
-    keepmounts --check --root app=/old,/new docker compose up -d app
-    keepmounts --after-down docker compose up -d
+With `--root`, changes in the other folders of that service are not noticed. Give `--from` and `--root` once for each service.
 
-- Default mode runs the supplied command on agreement. `--check` only
-  previews. `--override` prints service warnings and then proceeds,
-  even on missing predecessors or unverified storage. An invalid command,
-  unreadable project or unsupported Compose version still stops the run.
-- Use `--from SERVICE=CONTAINER` to identify the predecessor explicitly.
-  Otherwise the name is container_name or PROJECT-SERVICE-1. Service
-  labels must match. A different project always triggers a warning.
-- `--root SERVICE=/PATH` replaces automatic discovery for that service.
-  Use `/OLD,/NEW` to compare corresponding subtrees across a move.
-  Give each option once per service. Narrowing can miss changes elsewhere.
-- Run `--after-down` **before** removing anything. It only previews a
-  replacement without inheritance. Plain down can leave an anonymous
-  volume disconnected. Down with -v can delete storage. Avoid it.
-- `--demo` compares two built-in plans. `--help` and `--version` also
-  run without Docker.
+## Exit status
 
-Before up, use separate values for -p, --project-name, -f, --file,
---profile, --env-file and --project-directory. Use files on disk.
-After up, supported options are -d, --detach, --wait, --no-build,
---force-recreate, --pull never, -V and --renew-anon-volumes. Compose
-config selects services and their dependencies. Other flags may stop
-the check. A stopped run returns 78. Once Docker starts, use its output
-to distinguish its own errors, which can also return 78.
+| Status | Meaning |
+|---|---|
+| 0 | With `--check` or `--after-down`: nothing to report |
+| 78 | It stopped, and Compose was not started. The reason is on standard error |
+| 2 | An option of `keepmounts` itself is wrong. Compose was not started |
+| any other | From Compose |
 
-## Read a warning
+As soon as Compose runs, the status is its own. A status 78 without the line "Stopped before up" or "keepmounts:" is one of Compose.
 
-1. Leave the predecessor running. Check its name and the old and new
-   paths. A changed location could already contain files. Check backups
-   and save both histories before redirecting writes.
-2. For a project rename keep the old project name. For a changed volume
-   name merge the suggested external name into the top-level volumes
-   mapping after checking every service sharing the key. Preserve access
-   modes and compatible options. Remove conflicting driver settings.
-3. For a relative bind, verify its absolute source on the host. Restore
-   the old path in the service's volumes. Long syntax with
-   `bind: {create_host_path: false}` prevents silently creating a directory.
-   A folder at the same name can be a different inode. If the running
-   process sees the old one, preserve that data before stopping it.
-4. A new child mount can hide part of the old tree. Check for newer files
-   on the child before removing it. A different volume subpath can have
-   the same effect.
-5. If an image moves PGDATA or declares another VOLUME, follow its upgrade
-   procedure. A mount edit cannot upgrade a database. A VOLUME alone
-   cannot tell which directory the application uses.
-6. Repeat the check with the same options. The program never edits YAML.
+## Options of Compose
 
-[Compose 5.8 inheritance](https://github.com/docker/compose/blob/v5.8.0/pkg/compose/create.go#L1202-L1277)
-can reuse a live source at an exact image or source-less target during
-replacement. Volume subpaths can drop out. Renewal breaks that link.
-Explicit named sources take priority.
+All options before `up` work, and all options of `up` except these:
 
-## Cases to check manually
+- `--build`, and `pull_policy: build` without `--no-build`. The new image does not exist yet, so nobody can look at its volumes. Run `docker compose build` first, then `up` without `--build`.
+- `--pull always`, and the pull policies `always`, `daily`, `weekly` and `every_...`. Run `docker compose pull` first, then `up --pull never`.
+- `-y` and `--yes`. If the options of a volume in the file have changed, Compose asks whether to delete the volume and its data. These options answer yes.
+- `--watch`, `-f -`, and several short options in one word, such as `-dV`.
 
-Use ordinary local volumes without driver options. Inspect external names.
-Review secrets, configs, volumes_from, system mounts, devices, remote
-daemons, replicas, extra mounts and unsupported types separately.
-Fresh tmpfs and container layers have distinct locations. Use canonical
-absolute paths. Limits include 128 path components, 256 root pairs,
-256 rows per side including the layer, and 16 MiB per checker input.
-A metadata command has 30 seconds and a checker call has 15 seconds.
-The final Docker command has no added time limit.
+An image with the tag `latest` needs nothing special. `up` does not pull an image that is already there.
+
+## After a stop
+
+Leave the old container as it is. It still knows where the data is.
+
+**"is from the project ..."** The project has another name, because its folder or `-p` changed. Use the command that is printed. A line `name: ...` at the top of the Compose file keeps the name for good. If both projects have already run, each may have newer data than the other. Save both before you choose one. Never let two databases use the same volume.
+
+**"could start EMPTY"** The message names the old and the new storage. The lines below it bring the old one back. Look first whether another service uses the same volume.
+
+**"is missing"** A folder of the host is not there. Mount the disk, or correct the path. With `bind: {create_host_path: false}` in the long form of a mount, Docker does not make an empty folder in such a case.
+
+**"is another folder now"** The container has the earlier folder open, and the path leads to another one. If the earlier one was deleted, only the running container still has its files. Save them before you stop it, with the line that is printed. It needs `tar` in the image. Do not use `docker cp` here: it opens the path again and copies the new folder.
+
+**"The data folder moves"** or **"The image now declares"** The new image keeps its data in another place. Read its upgrade guide. Another mount alone does not upgrade a database.
+
+**"Remove the extra mount"** A new mount lies on top of a part of the old data. Remove it, or copy the old files into it.
+
+**"containers become"** With fewer replicas, an unnamed volume of a removed one stays without a service.
+
+**"is not in the Compose file any more"** Another service of this project runs the same image, and the file no longer has it. If you renamed it, stop the old container or add `--remove-orphans`, so that two services do not write into the same volume.
+
+If the change is what you want, run the same command once with `--override`.
+
+## What it compares
+
+It looks at every container of the service, running or stopped, and at each volume and each folder of the host in it. Below each of them it compares every path, so a mount inside another one counts too. For the new container it follows the rules of Compose: a volume without a name goes over to the next container only if the path is the same, and never with `-V`.
+
+These count as the same: the same volume name, also with other driver options, since Docker does not change a volume that exists; the same path on the host; and all folders of a project that moved to another place together, if the old place is gone. Memory (`tmpfs`) is empty after each start and is not data. Secrets and configs come from the project and are not data either.
+
+These are not noticed:
+
+- another user in the container who may not read the old files;
+- a data folder set in a way that Docker does not know, such as a line in the configuration of the application, or a variable other than `PGDATA`;
+- a renamed project whose old containers are already gone. The first start then prints which volumes will be new;
+- a replaced folder, or a missing disk below an empty mount point, unless you run it as root.
+
+It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. It writes no file. Its messages have the names of services, volumes and paths, so do not post them without a look.

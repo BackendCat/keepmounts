@@ -97,7 +97,7 @@ def live_root(container):
         return None
     try:
         # With Docker Desktop the number belongs to another machine.
-        with open(f"/proc/{pid}/cgroup", encoding="ascii") as groups:
+        with open(f"/proc/{pid}/cgroup", errors="replace") as groups:
             return f"/proc/{pid}/root" if container["Id"] in groups.read() else None
     except OSError:
         return None
@@ -111,6 +111,14 @@ def bind_issues(current, before, after):
         return
     local_host()
     live = live_root(current)
+
+    def save(target):
+        # docker cp would open the path on the host again, and so read the new folder.
+        if not current["State"]["Running"]:
+            return ""
+        words = ["docker", "exec", current["Name"].lstrip("/"), "tar", "-C", path_text(target), "-cf", "-", "."]
+        return f"\n  If only the container still has the files, save them with\n  {shlex.join(words)} > saved.tar"
+
     for row in binds:
         source = path_text(row.offset)
         try:
@@ -119,8 +127,7 @@ def bind_issues(current, before, after):
             if row.offset in held or row.target in held:
                 action = ("Docker will make an empty folder there" if row.create
                           else "Docker needs that path to exist")
-                yield (f"{source} is missing. {action}. Copy the data at {path_text(row.target)} "
-                       "out of the container, or mount the disk again, before you update.")
+                yield f"{source} is missing. {action}. Mount the disk again or correct the path." + save(row.target)
             continue
         except PermissionError:
             continue
@@ -141,7 +148,7 @@ def bind_issues(current, before, after):
                 continue
             if not os.path.samestat(host, seen):
                 yield (f"{source} is another folder now. The running container still has the earlier one "
-                       f"at {path_text(old.target)}. Copy its data out before you update.")
+                       f"at {path_text(old.target)}." + save(old.target))
 
 
 def follow_move(container, old, new, command):
@@ -449,7 +456,6 @@ def preview(opts):
 
 def demo(opts):
     """The folder blog is now called notes. Compose names projects and volumes after the folder."""
-    print("$ mv blog notes && cd notes && keepmounts docker compose up -d")
     target = "/var/lib/postgresql/data"
     current = {
         "Name": "/blog-db-1", "State": {"Running": True}, "HostConfig": {},

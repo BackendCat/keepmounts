@@ -1,98 +1,104 @@
 # keepmounts
 
-Stop Docker Compose before a replacement loses sight of a running service's data.
+Stops a `docker compose up` that would start a service with an empty folder where its data was.<br>
+It compares the storage of your existing containers with what Compose would mount next, and starts Compose only if both are the same.
 
-[![Rattle 3237c14](https://img.shields.io/badge/Rattle-3237c14-blue)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](#install) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#limits)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Put `keepmounts docker compose up -d` in your update script while the
-old containers still run. On success only Compose speaks. A warning
-stops the command before `up` and gives you the old location.
-
-One file for Linux x86-64 with Python 3.10+. The [example](#example)
-takes under a minute with the release files. Deployment needs local
-Docker, Compose 5.8 and one running replica per service.
+You need Compose 2.17, Python 3.10 and a processor with AVX2, or later ones. It is one file without any setup.
 
 ## Example
 
-A project rename changes the database volume from old_db to new_db.
-Try the comparison in an empty directory. The demo runs offline after
-download and leaves Docker alone.
+You rename the folder `blog` to `notes` and start it again. Compose names volumes after the folder, so the database gets a new, empty volume. Compose reports success, and the blog is gone until somebody finds the old volume. With `keepmounts` in front of the same command, this happens instead:
 
-<!-- script -->
-```bash
-curl -fsSLO https://github.com/BackendCat/keepmounts/releases/download/v0.1.0/keepmounts-0.1.0-linux-x86_64.tar.gz
-curl -fsSLO https://github.com/BackendCat/keepmounts/releases/download/v0.1.0/keepmounts-0.1.0-linux-x86_64.tar.gz.sha256
-sha256sum --check --status keepmounts-0.1.0-linux-x86_64.tar.gz.sha256
-tar -xzf keepmounts-0.1.0-linux-x86_64.tar.gz
-./keepmounts-0.1.0-linux-x86_64/keepmounts --demo
-```
-
-<!-- output -->
+<!-- output of the next script -->
 ```text
-db: /data could start EMPTY. Old storage is volume old_db. New storage is volume new_db.
+$ keepmounts docker compose up -d
+db: Container blog-db-1 is from the project blog. It would keep running beside a new one. Keep the old project name with
+  keepmounts docker compose -p blog up -d
+db: /var/lib/postgresql/data could start EMPTY. Old storage is volume blog_db. New storage is volume notes_db.
   Keep the old name under top-level volumes
   "db":
     external: true
-    name: "old_db"
+    name: "blog_db"
+Stopped before up, nothing was changed. If you want this change, run once with --override.
 ```
-
-Check who else uses that volume before merging the suggested lines.
-Never attach two database writers. If both copies have received writes,
-preserve both before choosing which to use.
 
 ## Install
 
-After the example, with `$HOME/.local/bin` on your PATH, run
+These lines download the program and print the example, without Docker:
 
+<!-- script -->
 ```bash
-install -Dm755 keepmounts-0.1.0-linux-x86_64/keepmounts "$HOME/.local/bin/keepmounts"
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.1.0/keepmounts-0.1.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.1.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.1.0-linux-x86_64.tar.gz &&
+  ./keepmounts-0.1.0-linux-x86_64/keepmounts --demo
 ```
 
-The program needs /usr/bin/python3, /proc and executable memfd support.
-Rattle is a language with checked proofs. Its compiled checker is inside
-the file. Only source builds need the compiler.
-
-## Update an existing project
-
-Use trusted files in the deployment directory. For latest tags, pull
-first and prevent another pull between inspection and replacement.
+Then put it where your scripts find it:
 
 ```bash
-docker compose pull && keepmounts docker compose up -d --pull never
+sudo install keepmounts-0.1.0-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
-Use `--check` before `docker` for a quiet preview. A stop returns 78
-and prints to stderr. Option syntax errors can return 2. Once started,
-Docker's own exit status passes through, even 78. `--override` runs
-despite service warnings. Leave it out of scheduled jobs.
+## In an update script
 
-Each running bind, volume and image VOLUME gets checked automatically,
-including nested paths. A new image declaration or changed PGDATA can
-also trigger a warning. `--root db=/data` restricts that service to one
-tree. Other data in that service can then go unchecked.
+Write `keepmounts` in front of `docker compose up`, and leave the rest of the command as it is:
+
+```bash
+for project in /srv/*/; do
+  cd "$project" && docker compose pull --quiet && keepmounts docker compose up -d
+done
+```
+
+If nothing is wrong, `keepmounts` prints nothing and Compose takes its place, with the same arguments, signals and exit status. Otherwise it prints the reason to standard error and ends with status 78. That project stays as it is, and the loop goes on.
+
+- `keepmounts --check docker compose up -d` only looks. It never starts anything.
+- `keepmounts --override docker compose up -d` prints the reasons and starts anyway. Use it by hand, for a change that you want, and never in a script.
+- At the first start of a service there is nothing to compare. It prints which volumes and folders will be new, and starts.
+
+Do not run `docker compose down` before `up` in a script. It removes the containers, and they are the record of where the data was.
+
+## What it finds
+
+- The project, a service or a volume has another name.
+- A folder is missing, for example because a disk is not mounted, and Docker would make an empty one.
+- A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
+- A new mount hides a part of the old data.
+- An unnamed volume would be left behind.
 
 ## Guarantees
 
-In a build with proofs, the comparison accepts exactly when every
-requested path and descendant has the same declared storage location
-in both [plans](docs/guarantees.md). A mistake reading Docker metadata
-can still leave a mount out of a plan.
+The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. In a build with proofs, the comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
+
+The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: 35 everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
 
 ## Limits
 
-A matching host path must exist. When Linux denies access to the running
-mount, a replaced folder under that name can go undetected. A check
-cannot see contents, verify migrations or stop another deployment.
-Keep backups. Use `docker compose --dry-run` for planned actions and
-[compose-check](https://github.com/motsell/compose-check) for a broader
-review of two saved configurations.
+- It compares places, not contents. It cannot tell whether a database can read its old files.
+- It knows the `VOLUME` lines of an image and `PGDATA`. If an application moves its data in another way, it does not notice.
+- Run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
+- It checks only `up`. A file or an image can still change in the second between the check and the start.
+- It refuses `up --build`, `--pull always` and `--yes`, and says what to run instead. `--yes` lets Compose delete a volume without asking.
+- It cannot follow `volumes_from`. Host folders on a remote Docker cannot be checked.
+- There is no build for ARM. Podman is not supported. Docker Desktop and rootless Docker are not tested.
+
+## Compared to
+
+- **Backups** bring data back, also after a mistake that no check sees. Keep them in any case.
+- **[compose-check](https://github.com/motsell/compose-check)** compares two Compose configurations. It needs no Docker, and looks at more than storage, such as images and startup order. Take it to plan a move to another server. It does not look at running containers.
+- **`docker compose --dry-run up -d`** is part of Compose and shows which containers would be replaced. It does not say what happens to their data.
+- **A fixed name**, `name: blog` at the top of the Compose file, prevents the mistake in the example without any tool.
 
 ## Documentation
 
-- [Command guide](docs/usage.md) covers flags, image changes and recovery.
-- [Guarantees](docs/guarantees.md) separates proof from Docker tests.
-- [Contributing](CONTRIBUTING.md) explains the build and marker tests.
+- [Command guide](docs/usage.md): each option, and what to do after a stop
+- [Guarantees](docs/guarantees.md): what is proved, and what is only tested
+- [Contributing](CONTRIBUTING.md): how to build it and repeat the tests
 
 ## License
 
-[MIT](LICENSE). The archive includes third-party licenses.
+[MIT](LICENSE).

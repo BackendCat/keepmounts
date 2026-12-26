@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import zipfile
 from functools import cache
@@ -110,8 +111,9 @@ def executable():
 def checker(mode, raw):
     require(len(raw) <= 16 * 1024 * 1024, "input exceeds 16 MiB, split the project")
     binary, descriptors = executable()
-    return subprocess.run([binary, mode], input=raw, capture_output=True, timeout=15,
-                          pass_fds=descriptors)
+    call = subprocess.run([binary, mode], input=raw, capture_output=True, timeout=15, pass_fds=descriptors)
+    require(call.returncode != -signal.SIGILL, "this processor has no AVX2, which keepmounts needs")
+    return call
 
 
 def compare_all(oldrows, newrows, roots):

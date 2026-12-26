@@ -41,14 +41,12 @@ mkdir "$work/docker" "$work/adapter" "$work/proofs"
 (cd "$work/proofs" && python3 "$repo/tests/faults.py")
 ```
 
-The Docker tests use 500 generated run pairs and 200 generated Compose
-replacements. Each probes six paths. The latter deliberately perform a
-warned replacement after checking that the guard left the old service
-intact. The tests also exercise six loss cases and twenty storage
-layouts, both unchanged and with a moved source. The history test
-switches between two disposable folders and checks the markers after
-a retry and an override. Tests remove their named Docker objects.
-Temporary files and logs remain in the work directory.
+The script compares 500 random pairs of containers and 200 random Compose updates with what the containers really see. It then makes the
+everyday changes of `everyday.py`, updates the 34 public images of `updates.py`, and runs six losses and twenty public Compose files.
+In some tests a stopped update is started anyway, to see the loss. The tests remove the Docker objects that they made. Temporary files stay
+in the work directory.
+
+To try another version of Compose, give `everyday.py` its standalone program, named `docker-compose`, as the second argument.
 
 For an independent comparison, in a fresh directory with the synthetic
 marker tar from the Docker tests, run

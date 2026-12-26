@@ -1,64 +1,60 @@
 # Guarantees
 
-## Check storage
+Each line is a promise that you can notice to be broken. "Proof" means that the compiler has checked it for every input. "Tests" means that somebody could still find a case that nobody tried.
+
+A program that stops everything would keep most of these promises. So the page also promises what goes through.
+
+## Stop before data gets out of sight
 
 | Promise | Held by | Where |
 |---|---|---|
-| For the supplied plans and root pairs, the decision is true if and only if each pair resolves to equal locations for every finite suffix, including the empty suffix. | proof | `specs/Lib.antt` together, Every, subtree, scoped and `src/lib.rt` all_roots |
-| The strict JSON reader accepts exactly the trees in its depth-limited grammar with UTF-8 strings and distinct decoded keys in every object. | proof | `strict/src/lib.rt` strict, `strict/specs/Lib.antt` Strict |
-| An unchanged project can pass without any root options or messages from the checker. | tests | `tests/public.py` trial, `test_all_mounts_without_pgdata` |
-| The adapter finds changed live subpaths, disappearing mounts and new image volume paths. | tests | `test_live_subpath`, `test_all_mounts_without_pgdata`, `test_non_pg_image_move_even_if_old_directory_stays_mounted` |
-| Missing bind sources and a readable device or inode mismatch stop the update. | tests | `test_same_missing_bind`, `test_same_path_evidence`, `test_missing_bind` |
+| For two given lists of mounts, the comparison accepts exactly if each checked folder, and every path below it, has the same storage in both | proof | `together` in `specs/Lib.antt`, `all_roots` in `src/lib.rt` |
+| The lists are what Docker and Compose really mount | tests, 200 random updates with real containers | `tests/deploy.py` |
+| A renamed project, service or volume stops the update | tests | `tests/everyday.py` folder_renamed, project_renamed, service_renamed, env_file |
+| A missing folder of the host stops it, and Docker does not make an empty one | tests | `tests/everyday.py` folder_missing |
+| A new image that keeps its data in another `VOLUME` or `PGDATA` stops it | tests, with the declarations of 34 public images | `tests/updates.py`, `tests/losses.py` |
+| A new mount over a part of the old data stops it | proof, and tests for reading the mounts | `subtree`, `tests/losses.py` child |
+| With the right to look into the container, a folder that was replaced under the same name stops it | tests | `tests/everyday.py` folder_replaced |
+| Without a container to compare with, it says which storage will be new | tests | `tests/everyday.py` first_start, after_down |
+
+## Start what is fine
+
+| Promise | Held by | Where |
+|---|---|---|
+| An update that keeps the storage passes without a word | tests, 65 services with the declarations of 34 public images | `tests/updates.py` |
+| It passes for stopped and crashed services, replicas, profiles, several files, `include`, secrets, built images and a project folder that moved | tests, with Compose 2.17.3, 2.40.3, 5.0.2 and 5.8.0 | `tests/everyday.py` |
+| Compose gets the same arguments, and takes the place of the process, so signals and the exit status are its own | tests | `tests/test_command.py` |
+
+## Do no harm
+
+| Promise | Held by | Where |
+|---|---|---|
+| With `--check`, `--after-down` and `--demo` no container is started, stopped or changed | tests | `test_repair_and_retry`, `tests/everyday.py` expect |
+| After a stop every container is the same as before | tests | `tests/deploy.py` replace, `tests/everyday.py` expect |
+| It writes no file and changes no Compose file | nothing, but the program has no call that writes | |
+| `--yes` is refused, since Compose would delete a changed volume without a question | tests | `tests/everyday.py` volume_options |
 
 ## Together
 
 | Promise | Held by | Where |
 |---|---|---|
-| A child can hide part of a matching parent. A similarly named sibling outside the requested tree has no effect on its locations. | proof, and tests for translation | subtree, `test_shadow_and_sibling`, `tests/replay.py` check |
-| A warning leaves the predecessor in place. Matching deployments can replace it and see their markers. | tests | `tests/deploy.py` replace |
-| After override the next check uses the new running copy. Switching back can hide its writes and triggers another warning. | tests | `tests/history.py` history |
-| A changed project can be retried with the original file and profile. The preview never executes up. Override runs the supplied command and preserves its status. | tests | `tests/test_command.py` test_repair_and_retry |
-| Renewal and the after-down preview break the model's inheritance link. | tests | `test_anonymous`, `test_image_inheritance`, `tests/losses.py` run |
+| After `--override`, the next check compares with the new container. Going back to the old storage then stops too | tests | `tests/history.py` |
+| One service with a problem stops the whole command | tests | `tests/everyday.py` one_service |
+| The command that it prints for a renamed project keeps all other arguments, and passes | tests | `test_repair_and_retry`, `tests/everyday.py` folder_renamed |
 
-The decision is total over the mathematical inputs. An empty list
-succeeds trivially. The program skips tree comparison for a service with
-no selected roots. A proof cannot tell whether the list was complete.
-Each service gets its own decision. Any service warning blocks the whole
-command unless overridden.
+## What it relies on
 
-## What we rely on
+- **The specification** in `specs/Lib.antt`: a mount decides where its target and all paths below it are stored, until another mount begins. Whoever wants to trust the proof has to agree with this file.
+- **The Rattle compiler and its library.** Rattle is a research preview. A build without proofs promises nothing.
+- **The answers of Docker and Compose.** `docker compose config` has to describe what `up` does next. If a later version of Compose hands volumes on in another way, a wrong answer is possible in both directions.
+- **Names of volumes.** The same name counts as the same storage.
+- **Nothing changes meanwhile.** Compose reads the files again when it starts, usually within a second. There is no lock. A change of a file, an image or a container in that time is not noticed.
+- **The rights of the user.** Without root, Linux does not show the files of most containers. Then an existing folder at the same path counts as the same. A folder that the user may not enter counts as the same too.
 
-- Read [the specification](https://github.com/BackendCat/keepmounts/blob/v0.1.0/specs/Lib.antt)
-  as a model of mount lookup. Each target resets the location to a storage
-  identity and offset. Otherwise each path component extends it. A volume
-  name denotes the same local volume throughout. Reuse of a deleted name
-  breaks this assumption.
-- The Rattle compiler, checker and libraries must implement their contracts.
-  A build with proof checking disabled gives no such evidence. Memory can
-  run out. Timeouts, unreadable metadata and failed checks can stop a run.
-- Docker, Compose and Python must describe and select the intended running
-  container, daemon, image and files. Tested with Engine 29.10.0 and
-  Compose 5.8.0. Other 5.8 releases must retain these mount rules. The
-  adapter, name assignment, witness reporting, host checks and command
-  execution have no functional proof.
-- Use ordinary paths without symlinks, aliases or intervening mounts.
-  Run on the daemon host. A Unix socket can also be a proxy. When
-  /proc/PID/root is inaccessible due to permissions, the host check
-  accepts the same existing absolute source without verifying live identity.
-- Keep the environment, deployment files, image tags, disk mounts and
-  containers stable until Compose finishes. There is no lock. Another
-  deploy or a directory swap after inspection can invalidate the result.
+## What it does not promise
 
-## What we do not promise
-
-The check predicts replacement even if Compose would keep the container.
-Inspect data and test a restore separately. No claim covers contents,
-last write, emptiness, permissions, volume initialization, filesystem
-links, backup consistency or startup success. An application can change
-folders without declaring it. Check the image's migration instructions.
-
-Each invocation starts with the current container. After a forced
-deployment, a later clean result cannot recover the previous mapping.
-Save old volume names and reconcile any writes before switching again.
-The output can disclose service names, paths and volume names. Keep logs
-private. Use trusted projects only. Compose can read environment files.
+- **That the data is good.** It compares places and reads no file. Test your backups.
+- **That the new version can read the old data.** Read the upgrade guide of the image.
+- **That it notices every move of data inside an image.** It knows `VOLUME` and `PGDATA`, and no configuration of an application.
+- **That a stop means a loss.** It may stop at a change that you want. `--override` is for that.
+- **That it remembers.** It compares with the containers that exist now. After `docker compose down`, or after a second start with other storage, the older place is not known any more.

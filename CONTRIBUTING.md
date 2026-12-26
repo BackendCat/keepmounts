@@ -45,8 +45,10 @@ The Docker tests use 500 generated run pairs and 200 generated Compose
 replacements. Each probes six paths. The latter deliberately perform a
 warned replacement after checking that the guard left the old service
 intact. The tests also exercise six loss cases and twenty storage
-layouts, both unchanged and with a moved source. They remove their named Docker objects. Temporary files and
-logs remain in the work directory.
+layouts, both unchanged and with a moved source. The history test
+switches between two disposable folders and checks the markers after
+a retry and an override. Tests remove their named Docker objects.
+Temporary files and logs remain in the work directory.
 
 For an independent comparison, in a fresh directory with the synthetic
 marker tar from the Docker tests, run
@@ -54,7 +56,9 @@ marker tar from the Docker tests, run
 Use Node 24 and [compose-check 0.2.1](https://github.com/motsell/compose-check/tree/7301f2da8190b1091fcbe3be0c7a010e85a7deac).
 Compare the saved dry runs and review findings with their controls.
 For the same comparison on the public files, run from a separate empty
-directory while the marker image night-mounts-live:v1 is available, using
+directory. With the test prefix reserved, import the marker again with
+`docker image import -c 'ENTRYPOINT ["/marker"]' "$work/docker/image.tar" night-mounts-live:v1`.
+Remove that exact tag with `docker image rm night-mounts-live:v1` after running
 `python3 "$repo/tests/public.py" "$work"/keepmounts-*/keepmounts samples /path/to/compose-check/bin/compose-check.mjs`.
 
 Keep tests synthetic. Include the smallest input that shows the failure.

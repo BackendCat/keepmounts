@@ -16,6 +16,7 @@
 |---|---|---|
 | A child can hide part of a matching parent. A similarly named sibling outside the requested tree has no effect on its locations. | proof, and tests for translation | subtree, `test_shadow_and_sibling`, `tests/replay.py` check |
 | A warning leaves the predecessor in place. Matching deployments can replace it and see their markers. | tests | `tests/deploy.py` replace |
+| After override the next check uses the new running copy. Switching back can hide its writes and triggers another warning. | tests | `tests/history.py` history |
 | A changed project can be retried with the original file and profile. The preview never executes up. Override runs the supplied command and preserves its status. | tests | `tests/test_command.py` test_repair_and_retry |
 | Renewal and the after-down preview break the model's inheritance link. | tests | `test_anonymous`, `test_image_inheritance`, `tests/losses.py` run |
 

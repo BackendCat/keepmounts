@@ -3,7 +3,7 @@
 set -euo pipefail
 tests=$(cd "$(dirname "$0")" && pwd)
 tool=$(realpath "$1")
-mkdir image pairs deployments losses layouts
+mkdir image pairs deployments losses layouts history
 gcc -static -Os -Wall -Werror -s "$tests/marker.c" -o image/marker
 tar -C image -cf image.tar .
 archive=$PWD/image.tar
@@ -37,5 +37,6 @@ cleanup
 image_name=
 import_marker night-mounts-live:v1
 (cd deployments && python3 "$tests/deploy.py" "$tool" 200)
+(cd history && python3 "$tests/history.py" "$tool")
 (cd losses && python3 "$tests/losses.py" "$tool" "$archive")
 (cd layouts && python3 "$tests/public.py" "$tool" samples)

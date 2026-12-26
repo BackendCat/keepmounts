@@ -34,8 +34,8 @@ As soon as Compose runs, the status is its own. A status 78 without the line "St
 
 All options before `up` work, and all options of `up` except these:
 
-- `--build`, and `pull_policy: build` without `--no-build`. The new image does not exist yet, so nobody can look at its volumes. Run `docker compose build` first, then `up` without `--build`.
-- `--pull always`, and the pull policies `always`, `daily`, `weekly` and `every_...`. Run `docker compose pull` first, then `up --pull never`.
+- `--build`. Build first. With a container to compare, use `--no-build` for `pull_policy: build`.
+- On updates, `--pull always` and scheduled pulls. Run `docker compose pull` first, then `up --pull never`. First starts can bypass these policy and mount count checks.
 - `-y` and `--yes`. If the options of a volume in the file have changed, Compose asks whether to delete the volume and its data. These options answer yes.
 - `--watch`, `-f -`, and several short options in one word, such as `-dV`.
 

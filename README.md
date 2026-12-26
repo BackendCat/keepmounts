@@ -96,8 +96,8 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 - It knows the `VOLUME` lines of an image and `PGDATA`. If an application moves its data in another way, it does not notice.
 - For host bind mounts on Linux, run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
 - It checks only `up`. A file or an image can still change in the second between the check and the start.
-- It refuses `up --build`, `--pull always` and `--yes`, and says what to run instead. `--yes` lets Compose delete a volume without asking.
-- It stops at a service with more than 255 mounts, those that its image declares included.
+- `--build` and `--yes` are refused. The latter can delete volumes.
+- With an existing container, `--pull always` or over 255 mounts including image volumes stops the check.
 - It cannot follow `volumes_from`. Host folders on a remote Docker cannot be checked.
 - Podman is not supported. Docker Desktop and rootless Docker are not tested.
 

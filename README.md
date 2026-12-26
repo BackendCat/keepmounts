@@ -11,7 +11,7 @@ Use Docker CLI, Compose 2.17+ and Python 3.10+. On a Mac, host bind mounts stop 
 
 ## Example
 
-You rename the folder `blog` to `notes` and start it again. Compose names volumes after the folder, so the database gets a new, empty volume. It starts without an error, and the posts are gone until somebody finds the old volume. With `keepmounts` in front of the same command, this happens instead:
+Rename `blog` to `notes` and Compose can start an empty database under the new project name. This example assumes an installed copy and an existing project. For the same output without Docker, try the [demo](#install).
 
 <!-- output of the next script -->
 ```text

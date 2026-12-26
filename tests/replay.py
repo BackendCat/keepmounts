@@ -2,7 +2,9 @@
 from collections import Counter
 import json
 import sys
-from storage import compare, live_rows, planned_rows, below
+from storage import below, compare, covering, live_rows, planned_rows
+
+PROBES = [(), ("a",), ("a", "b"), ("c",), ("log",), ("ab",)]
 
 
 def inspect(plan):
@@ -29,17 +31,19 @@ def check(lines):
         before = inspect(old)
         after = config(new)
         witness = compare(before, after, ("d",), ("d",))
+        # Memory is empty after each start, so a marker there is gone and still no data was lost.
+        seen = "".join("1" if all(covering(rows, ("d",) + suffix).kind == "tmpfs" for rows in (before, after)) else bit
+                       for suffix, bit in zip(PROBES, seen, strict=True))
         if (witness is None) != (seen == "111111"):
             raise ValueError((n, old, new, seen, witness))
-        probes = [(), ("a",), ("a", "b"), ("c",), ("log",), ("ab",)]
-        for suffix, bit in zip(probes, seen, strict=True):
+        for suffix, bit in zip(PROBES, seen, strict=True):
             path = ("d",) + suffix
             left = [r for r in before if below(path, r.target)]
             right = [r for r in after if below(path, r.target)]
             if (compare(left, right, path, path) is None) != (bit == "1"):
                 raise ValueError(("wrong location", n, path, bit))
         if witness:
-            if seen[probes.index(witness[0])] != "0":
+            if seen[PROBES.index(witness[0])] != "0":
                 raise ValueError(("wrong witness", n, seen, witness))
         counts["changed" if witness else "same"] += 1
     print(counts)

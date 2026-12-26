@@ -22,7 +22,7 @@ FAULTS = [
     ("check", "keepmounts", "    if opts.only_check:\n        return 0\n", ""),
     ("handover", "keepmounts", "opts.command.words[0], opts.command.words)",
      "opts.command.words[0], opts.command.compose + opts.command.tail)"),
-    ("replica", "keepmounts", "for current in found:", "for current in found[:1]:"),
+    ("replica", "keepmounts", "for current in found:\n        yield from compare_one", "for current in found[:1]:\n        yield from compare_one"),
     ("pull", "keepmounts", '"never", "build"),', '"never", "build", "always"),'),
     ("fewer", "keepmounts", "if len(found) > count:", "if False:"),
     ("value", "command.py", "value = words.pop(0)", "value = words[0]"),

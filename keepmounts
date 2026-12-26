@@ -12,7 +12,7 @@ from os import stat
 from stat import S_ISDIR
 
 from command import FILE, parse_command, settings
-from storage import (Unknown, below, compare_all, covering, handed, identifier, live_rows, parts,
+from storage import (Unknown, below, compare_all, covering, data_mounts, identifier, live_rows, parts,
                      path_text, planned_rows, read_json, relevant, require, table)
 
 STOP = 78
@@ -195,6 +195,8 @@ def yaml(value):
 
 
 def repair(source, target, newrows, path, config):
+    if target and target.kind == "project":
+        return "Move the config or secret to a different path and restore the volume mount."
     if target and len(target.target) > len(source.target):
         parent = covering([row for row in newrows if row != target], path)
         if parent and parent.at(path).location() == source.at(path).location():
@@ -438,10 +440,8 @@ def compare_one(config, key, service, image, current, opts):
     before = label(current, "project")
     ours = before == project and label(current, "service") == key
     container = current["Name"].lstrip("/")
-    given = handed(service)
-    old = [r for r in live_rows(current) if r.target not in given]
-    inherited = old if ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes")) else []
-    new = [r for r in planned_rows(config, service, image, inherited) if r.target not in given]
+    inherit = ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))
+    old, new = data_mounts(current, config, service, image, inherit)
     old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)
     requests = roots(explicit, current["Config"], service, image, old)

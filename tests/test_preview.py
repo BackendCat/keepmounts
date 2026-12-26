@@ -352,6 +352,15 @@ class Preview(unittest.TestCase):
             with self.assertRaises(Unknown):
                 self.preview(78)
 
+    def test_project_file_cannot_hide_a_live_volume(self):
+        self.old["Config"]["Env"] = self.image["Config"]["Env"] = []
+        self.image["Config"]["Cmd"] = ["sample"]
+        self.service.update(volumes=[], configs=[{"source": "settings", "target": "/data"}])
+        self.config.update(configs={"settings": {"file": "/example/settings"}}, volumes={})
+        warning = self.preview(78)
+        self.assertIn("night-mounts-disk", warning)
+        self.assertIn("project file", warning)
+
     def test_secret_hides_nothing_and_is_no_data(self):
         self.old["Mounts"].append({"Type": "bind", "Destination": "/run/secrets/gone", "Source": "/made/up"})
         self.old["Mounts"].append({"Type": "bind", "Destination": "/data/app.conf", "Source": "/made/up2"})

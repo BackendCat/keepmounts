@@ -69,6 +69,8 @@ class Mount:
             return "host " + path_text(self.offset)
         if self.kind == "volume":
             return "volume " + self.name + (path_text(self.offset) if self.offset else "")
+        if self.kind == "project":
+            return "a project file (config or secret)"
         if self.kind == "anonymous":
             return "a new anonymous volume"
         return "a new tmpfs" if self.kind == "tmpfs" else "the container filesystem"
@@ -206,14 +208,19 @@ def live_rows(container):
     return list(entries.values())
 
 
-def handed(service):
-    """Targets of secrets and configs. They come from the project's files, so they are no data of the service."""
+def data_mounts(current, config, service, image, inherit):
+    """A planned project file can stand for a live file bind, never a volume."""
     targets = set()
     for key, folder in (("secrets", "/run/secrets/"), ("configs", "/")):
         for item in service.get(key) or []:
             name = item.get("target") or item["source"]
             targets.add(parts(name if name.startswith("/") else folder + name))
-    return targets
+    old = [r for r in live_rows(current) if r.kind == "volume" or r.target not in targets]
+    planned = planned_rows(config, service, image, old if inherit else [])
+    new = [r for r in planned if r.target not in targets]
+    # Keep the boundary even when the storage underneath it would be the same.
+    new.extend(Mount(r.target, "project", "file") for r in old if r.target in targets)
+    return old, new
 
 
 def planned_rows(config, service, image, inherited):

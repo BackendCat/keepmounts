@@ -127,7 +127,8 @@ def bind_issues(current, before, after):
             if row.offset in held or row.target in held:
                 action = ("Docker will make an empty folder there" if row.create
                           else "Docker needs that path to exist")
-                yield f"{source} is missing. {action}. Mount the disk again or correct the path." + save(row.target)
+                text = f"{source} is missing. {action}. Mount the disk again or correct the path."
+                yield text + (save(row.target) if row.offset in held else "")
             continue
         except PermissionError:
             continue

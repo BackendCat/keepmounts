@@ -52,6 +52,10 @@ class Preview(unittest.TestCase):
         self.service["volumes"][1]["target"] = "/data/db/deep/log"
         self.assertIn("/data/db/deep/log", self.preview(1))
 
+    def test_unrelated_bind_does_not_make_the_root_uncertain(self):
+        self.service["volumes"].append({"type": "bind", "source": "/host", "target": "/data/db2"})
+        self.preview(0)
+
     def test_live_subpath(self):
         self.old["HostConfig"]["Mounts"] = [{"Target": "/data", "VolumeOptions": {"Subpath": "blue"}}]
         self.assertIn("blue/db", self.preview(1))

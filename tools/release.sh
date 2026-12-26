@@ -17,7 +17,9 @@ stage=$(mktemp -d "${TMPDIR:-.scratch}"/pack.XXXXXXXX)
 mkdir "$stage/$name"
 python3 tools/pack.py "$core" "$stage/$name/keepmounts"
 tools/licenses.sh > "$stage/$name/LICENSES-OF-OTHERS.txt"
-install -m 644 LICENSE README.md "$stage/$name/"
+install -m 644 LICENSE README.md CONTRIBUTING.md CHANGELOG.md "$stage/$name/"
+mkdir "$stage/$name/docs"
+install -m 644 docs/guarantees.md docs/usage.md "$stage/$name/docs/"
 "$stage/$name/keepmounts" --demo | grep -q 'name: "old_db"'
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
     -C "$stage" -cf - "$name" | gzip -n9 > "$stage/$name.tar.gz"

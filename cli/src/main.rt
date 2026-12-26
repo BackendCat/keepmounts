@@ -1,63 +1,106 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
-use mounts::{Mount, resolve, same, scope};
+use coilson::Json;
+use mounts::{Mount, all_roots, resolve, scope};
+use std::collections::BTreeMap;
 use std::env;
+use std::io::{self, Read};
 
 fn main() -> u8 {
-    let Some((before, after)) = read() else { return 2; };
-    if same(&before, &after) {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() { return 2; }
+    let Some(value) = strict::strict(&bytes) else { return 2; };
+    let Ok(mut args) = env::try_args() else { return 2; };
+    let Some(mode) = args.nth(1) else { return 2; };
+    match mode.as_str() {
+        "metadata" => {
+            println!("{}", text(&value));
+            0
+        }
+        "trees" => check(&value).unwrap_or(2),
+        _ => 2,
+    }
+}
+
+fn text(value: &Json) -> String {
+    String::from_utf8(coilson::write(value)).unwrap()
+}
+
+fn check(value: &Json) -> Option<u8> {
+    let mut names = Names { ids: BTreeMap::new(), words: Vec::new() };
+    let roots = names.rows(value.get("roots")?, true)?;
+    let before = names.rows(value.get("before")?, false)?;
+    let after = names.rows(value.get("after")?, false)?;
+    if all_roots(&before, &after, &roots) {
         println!("same");
-        return 0;
+        return Some(0);
     }
 
-    for rows in [&before, &after] {
-        for (target, _) in rows {
-            if resolve(&before, target) != resolve(&after, target) {
-                println!("changed {:?}", target);
-                return 1;
+    // The first row of each scoped table represents the requested root itself.
+    for (index, (old, new)) in roots.iter().enumerate() {
+        let left = scope(&before, old);
+        let right = scope(&after, new);
+        for rows in [&left, &right] {
+            for (target, _) in rows {
+                if resolve(&left, target) != resolve(&right, target) {
+                    let mut suffix = Vec::new();
+                    for &id in target.iter().rev() {
+                        suffix.push(Json::String(names.words[id as usize].clone()));
+                    }
+                    println!("{} {}", index, text(&Json::Array(suffix)));
+                }
             }
         }
     }
-    2
+    Some(1)
 }
 
-// The caller interns directory names jointly. An empty target denotes the root.
-fn read() -> Option<(Vec<Mount>, Vec<Mount>)> {
-    let mut before = Vec::new();
-    let mut after = Vec::new();
-    let mut second = false;
-    let mut args = env::try_args().ok()?.skip(1);
-    if args.next()? != "subtree-v1" { return None; }
-    let old = components(&args.next()?)?;
-    let new = components(&args.next()?)?;
-    while let Some(target) = args.next() {
-        if target == "--" {
-            if second || before.is_empty() { return None; }
-            second = true;
-            continue;
-        }
-        let rows = if second { &mut after } else { &mut before };
-        let path = components(&target)?;
-        let place = components(&args.next()?)?;
-        if path.is_empty() != rows.is_empty() || place.is_empty() || rows.len() >= 256 {
-            return None;
-        }
-        for (seen, _) in rows.iter() {
-            if *seen == path { return None; }
-        }
-        rows.push((path, place));
-    }
-    if after.is_empty() { return None; }
-    Some((scope(&before, &old), scope(&after, &new)))
+// Intern across both plans. Targets run backwards, storage offsets forwards.
+struct Names {
+    ids: BTreeMap<String, u32>,
+    words: Vec<String>,
 }
 
-fn components(text: &str) -> Option<Vec<u32>> {
-    let mut names = Vec::new();
-    if text.is_empty() { return Some(names); }
-    for part in text.split('/') {
-        if names.len() >= 256 { return None; }
-        names.push(part.parse::<u32>().ok()?);
+impl Names {
+    fn rows(&mut self, value: &Json, roots: bool) -> Option<Vec<Mount>> {
+        let Json::Array(items) = value else { return None; };
+        if items.is_empty() || items.len() > 256 { return None; }
+        let mut rows = Vec::new();
+        for item in items {
+            let Json::Array(pair) = item else { return None; };
+            let [first, second] = pair.as_slice() else { return None; };
+            let target = self.path(first, true)?;
+            let place = self.path(second, roots)?;
+            if !roots {
+                if target.is_empty() != rows.is_empty() || place.len() < 2 { return None; }
+                for (seen, _) in rows.iter() {
+                    if *seen == target { return None; }
+                }
+            }
+            rows.push((target, place));
+        }
+        Some(rows)
     }
-    Some(names)
+
+    fn path(&mut self, value: &Json, reverse: bool) -> Option<Vec<u32>> {
+        let Json::Array(parts) = value else { return None; };
+        if parts.len() > 130 { return None; }
+        let mut path = Vec::new();
+        for part in parts {
+            let Json::String(word) = part else { return None; };
+            let id = match self.ids.get(word) {
+                Some(&id) => id,
+                None => {
+                    let id = self.words.len() as u32;
+                    self.ids.insert(word.clone(), id);
+                    self.words.push(word.clone());
+                    id
+                }
+            };
+            path.push(id);
+        }
+        if reverse { path.reverse(); }
+        Some(path)
+    }
 }

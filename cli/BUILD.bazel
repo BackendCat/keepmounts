@@ -4,6 +4,8 @@ rattle_binary(
     name = "locations",
     deps = [
         "//:mounts",
+        "//strict",
+        "//third_party/coilson",
         "@rattle//library/std",
     ],
 )

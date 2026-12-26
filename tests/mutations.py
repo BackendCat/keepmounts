@@ -31,6 +31,11 @@ FAULTS = [
     ("slash", "storage.py", "known = path == path_text(target)", "known = True"),
     ("secret", "keepmounts", "if r.target not in given]\n    inherited", "]\n    inherited"),
     ("signal", "keepmounts", "signal.signal(signal.SIGPIPE, signal.SIG_DFL)", "pass"),
+    ("interrupt", "keepmounts", "signal.signal(signal.SIGINT, signal.SIG_DFL)",
+     "signal.signal(signal.SIGINT, lambda *_: sys.exit(130))"),
+    ("unreadable", "keepmounts", 'print("keepmounts:", error, file=sys.stderr)\n    except subprocess',
+     'print("keepmounts:", error, file=sys.stderr)\n        sys.exit(0)\n    except subprocess'),
+    ("backup-job", "keepmounts", "if not starts_postgres(service, image):", "if False:"),
 ]
 
 

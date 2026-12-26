@@ -81,6 +81,18 @@ class Command(unittest.TestCase):
             self.assertIn("is from the project old", forced.stderr)
             self.assertEqual(json.loads(executed.read_text()), changed[3:])
 
+    def test_a_bad_answer_never_counts_as_checked(self):
+        for answer in ("exit 1", "echo nonsense", "echo 5.8.0", "exit 0"):
+            with tempfile.TemporaryDirectory() as tmp:
+                docker = Path(tmp, "docker")
+                docker.write_text("#!/bin/sh\n" + answer + "\n")
+                docker.chmod(0o755)
+                for mode in ([], ["--check"], ["--override"]):
+                    call = subprocess.run([PROGRAM, *mode, "docker", "compose", "up"], cwd=tmp, text=True,
+                                          env=dict(os.environ, PATH=tmp + ":/usr/bin:/bin"), capture_output=True, timeout=15)
+                    self.assertEqual((call.returncode, call.stdout), (78, ""), (answer, mode))
+                    self.assertTrue(call.stderr.startswith("keepmounts: "), call.stderr)
+
     def test_interrupt_ends_the_loop(self):
         with tempfile.TemporaryDirectory() as tmp:
             docker = Path(tmp, "docker")

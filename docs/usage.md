@@ -68,7 +68,7 @@ Leave the old container as it is. It still knows where the data is.
 
 **"could start EMPTY"** The message names the old and the new storage. The lines below it bring the old one back. Look first whether another service uses the same volume.
 
-**"is missing"** A folder of the host is not there. Mount the disk, or correct the path. With `bind: {create_host_path: false}` in the long form of a mount, Docker does not make an empty folder in such a case.
+**"is missing"** A bind path is absent. Mount the disk or correct the path. With `create_host_path: false`, Docker cannot create it for you.
 
 **"is another folder now"** The path changed. Only the running container may still see the old files. Use the printed command with a fresh archive name and `tar` in the image. Verify the exit status and archive before stopping the container. `docker cp` reopens the path and copies the new folder.
 

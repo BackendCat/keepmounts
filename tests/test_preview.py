@@ -361,6 +361,48 @@ class Preview(unittest.TestCase):
         self.assertIn("night-mounts-disk", warning)
         self.assertIn("project file", warning)
 
+    def test_secret_inside_live_volume(self):
+        self.service["secrets"] = [{"source": "word", "target": "/data/password"}]
+        warning = self.preview(78)
+        self.assertIn("/data/password", warning)
+        self.assertIn("project file", warning)
+        self.preview(0, "--root", "db=/data/db")
+
+    def test_config_above_live_volume(self):
+        self.old["Mounts"][0]["Destination"] = "/data/db"
+        self.service["volumes"][0]["target"] = "/data/db"
+        self.service["configs"] = [{"source": "settings", "target": "/data"}]
+        self.assertIn("project file", self.preview(78))
+
+    def test_config_blocks_new_child_mount(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.bind(folder)
+            self.service["volumes"].append({"type": "volume", "target": "/data/x/y"})
+            self.service["configs"] = [{"source": "settings", "target": "/data/x"}]
+            self.assertIn("project file", self.preview(78))
+
+            self.old["Mounts"].append({"Type": "bind", "Destination": "/data/x", "Source": "/made/up"})
+            self.assertIn("project file", self.preview(78))
+
+    def test_project_file_at_a_moved_volume(self):
+        self.old["Mounts"][0]["Destination"] = "/data/db"
+        self.service["volumes"][0]["target"] = "/new"
+        self.service["configs"] = [{"source": "settings", "target": "/data"}]
+        self.preview(0, "--root", "db=/data/db,/new")
+        self.service["configs"][0]["target"] = "/new/key"
+        self.assertIn("project file", self.preview(78, "--root", "db=/data/db,/new"))
+
+        self.old["Mounts"].append({"Type": "bind", "Destination": "/new/key", "Source": "/made/up"})
+        self.assertIn("project file", self.preview(78, "--root", "db=/data/db,/new"))
+
+    def test_secret_replaces_anonymous_volume(self):
+        self.old["Mounts"][0]["Name"] = "a" * 64
+        self.old["Config"]["Volumes"] = self.image["Config"]["Volumes"] = {"/data": {}}
+        self.service.update(volumes=[], secrets=[{"source": "word", "target": "/data"}])
+        warning = self.preview(78)
+        self.assertIn("a" * 64, warning)
+        self.assertIn("project file", warning)
+
     def test_secret_hides_nothing_and_is_no_data(self):
         self.old["Mounts"].append({"Type": "bind", "Destination": "/run/secrets/gone", "Source": "/made/up"})
         self.old["Mounts"].append({"Type": "bind", "Destination": "/data/app.conf", "Source": "/made/up2"})

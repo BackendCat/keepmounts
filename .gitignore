@@ -1,4 +1,5 @@
+/.scratch/
 .cache/
 __pycache__/
-MODULE.bazel.lock
+/MODULE.bazel.lock
 bazel-*

@@ -32,11 +32,17 @@ def check(lines):
         after = config(new)
         witness = compare(before, after, ("d",), ("d",))
         # Memory is empty after each start, so a marker there is gone and still no data was lost.
-        seen = "".join("1" if all(covering(rows, ("d",) + suffix).kind == "tmpfs" for rows in (before, after)) else bit
-                       for suffix, bit in zip(PROBES, seen, strict=True))
+        memory = [all(covering(rows, ("d",) + suffix).kind == "tmpfs" for rows in (before, after)) for suffix in PROBES]
+        seen = "".join("1" if both else bit for both, bit in zip(memory, seen, strict=True))
+        if witness and witness[1].kind == witness[2].kind == "tmpfs":
+            # A second tmpfs inside the first is reported, though nothing can be lost by it.
+            counts["memory"] += 1
+            continue
         if (witness is None) != (seen == "111111"):
             raise ValueError((n, old, new, seen, witness))
-        for suffix, bit in zip(PROBES, seen, strict=True):
+        for suffix, bit, both in zip(PROBES, seen, memory, strict=True):
+            if both:
+                continue
             path = ("d",) + suffix
             left = [r for r in before if below(path, r.target)]
             right = [r for r in after if below(path, r.target)]

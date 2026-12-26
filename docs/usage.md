@@ -86,7 +86,7 @@ If the change is what you want, run the same command once with `--override`.
 
 It looks at every container of the service, running or stopped, and at each volume and each folder of the host in it. Below each of them it compares every path, so a mount inside another one counts too. For the new container it follows the rules of Compose: a volume without a name goes over to the next container only if the path is the same, and never with `-V`.
 
-These count as the same: the same volume name, also with other driver options, since Docker does not change a volume that exists; the same path on the host; and all folders of a project that moved to another place together, if the old place is gone. Memory (`tmpfs`) is empty after each start and is not data. Secrets and configs come from the project and are not data either.
+These count as the same: the same volume name, also with other driver options, since Docker does not change a volume that exists; the same path on the host; and all folders of a project that moved to another place together, if the old place is gone. Memory (`tmpfs`) is empty after each start and is not data. Secrets and configs come from the project and are not data either. But a new file can hide the contents of a volume. If its target is at, above or inside a live volume, move the file outside the volume before you run `up`. A bind mount already at the target is assumed to be a project file. Check it by hand if you are replacing a host folder.
 
 These are not noticed:
 

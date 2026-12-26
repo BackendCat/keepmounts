@@ -32,7 +32,7 @@ The proved build is for x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 For these files set `file` as in [Download and check](docs/portable.md#download-and-check), then run
-`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.1 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.2 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
 
 ### Proved build
 
@@ -40,16 +40,16 @@ These lines download the program and print the example, without Docker:
 
 <!-- script -->
 ```bash
-curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.1/keepmounts-0.2.1-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum --check --quiet keepmounts-0.2.1-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf keepmounts-0.2.1-linux-x86_64.tar.gz &&
-  ./keepmounts-0.2.1-linux-x86_64/keepmounts --demo
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.2/keepmounts-0.2.2-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.2.2-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.2.2-linux-x86_64.tar.gz &&
+  ./keepmounts-0.2.2-linux-x86_64/keepmounts --demo
 ```
 
 Then put it where your scripts find it:
 
 ```bash
-sudo install keepmounts-0.2.1-linux-x86_64/keepmounts /usr/local/bin/
+sudo install keepmounts-0.2.2-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
 ## In an update script
@@ -78,6 +78,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 - A folder is missing, for example because a disk is not mounted, and Docker would make an empty one.
 - A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
 - A new mount hides a part of the old data.
+- A config or secret would hide data in a volume or block its mount.
 - An unnamed volume would be left behind.
 
 ## Guarantees

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.2 - 2026-12-26
+
+- Stop if a new config or secret would hide all or part of a live volume, including an anonymous volume, or block its mount.
+
 ## 0.2.1 - 2026-12-26
 
 - Add optional unproved archives for Apple silicon, Intel Macs, ARM64 Linux

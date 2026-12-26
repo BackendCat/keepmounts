@@ -1,5 +1,6 @@
 // The marker for each probe has a distinct name, even across aliases.
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -7,7 +8,16 @@
 
 static const char *paths[] = {"/d", "/d/a", "/d/a/b", "/d/c", "/d/log", "/d/ab"};
 
+static void stop(int sig) {
+    (void)sig;
+    _exit(0);
+}
+
 int main(int argc, char **argv) {
+    if (argc == 1) {
+        signal(SIGTERM, stop);
+        for (;;) pause();
+    }
     if (argc != 3) return 2;
     if (!strcmp(argv[1], "seed")) {
         if (mkdir("/d/blue", 0755) && errno != EEXIST) return 3;

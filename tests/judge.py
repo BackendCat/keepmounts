@@ -22,7 +22,7 @@ def docker(*args, required=True):
 
 def vacant(kind, name):
     check = docker(kind, "inspect", name, "--format", "{{.Name}}", required=False)
-    if not name.startswith(PREFIX) or not check.returncode or "no such" not in check.stderr.lower():
+    if not name.startswith("night-mounts-") or not check.returncode or "no such" not in check.stderr.lower():
         raise RuntimeError(f"cannot reserve {name}")
 
 

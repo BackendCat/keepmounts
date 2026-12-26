@@ -80,6 +80,7 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 
 ## Limits
 
+- On one Linux builder a preview of 100 services with one volume each took 0.86 seconds and 25 MiB. A local script replayed the Docker replies. A live server can take longer.
 - It compares places, not contents. It cannot tell whether a database can read its old files.
 - It knows the `VOLUME` lines of an image and `PGDATA`. If an application moves its data in another way, it does not notice.
 - Run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.

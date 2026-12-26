@@ -32,6 +32,7 @@ FAULTS = [
     ("from-stopped", "keepmounts", 'if current["State"]["Running"] is not False:', "if True:"),
     ("slash", "storage.py", "known = path == path_text(target)", "known = True"),
     ("secret", "storage.py", "r.target not in files", "True"),
+    ("inline", "storage.py", 'if not any(source.get(kind)', 'if True or not any(source.get(kind)'),
     ("volume-file", "storage.py", 'r.kind == "bind" and r.target in targets', 'r.target in targets'),
     ("many", "storage.py", "require(len(entries) < MOST_ROWS,", "require(True,"),
     ("many-allowed", "storage.py", "len(entries) < MOST_ROWS", "len(entries) < MOST_ROWS - 1"),

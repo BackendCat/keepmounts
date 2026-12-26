@@ -14,7 +14,7 @@ A program that stops everything would keep most of these promises. So the page a
 | A missing folder of the host stops it, and Docker does not make an empty one | tests | `tests/everyday.py` folder_missing |
 | A new image that keeps its data in another `VOLUME` or `PGDATA` stops it | tests, with the declarations of 34 public images | `tests/updates.py`, `tests/losses.py` |
 | A new mount over a part of the old data stops it | proof, and tests for reading the mounts | `subtree`, `tests/losses.py` child |
-| A new config or secret that hides all or part of a live volume or blocks the mount stops the update | tests | `tests/test_preview.py` |
+| A new config or secret file that hides all or part of a live volume or blocks the mount stops the update | tests | `tests/test_preview.py` |
 | With the right to look into the container, a folder that was replaced under the same name stops it | tests | `tests/everyday.py` folder_replaced |
 | On the first start of a service that runs `postgres`, it notes a `PGDATA` in an unnamed volume, in memory or in the container itself. A backup job from the same image gets no note | tests | `test_preview.py` first_pgdata cases, [limits](usage.md#first-start) |
 | Without a container to compare with, it says which storage will be new | tests | `tests/everyday.py` first_start, after_down |

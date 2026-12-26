@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from storage import identifier, require
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 NAME = ("-p", "--project-name")
 FILE = ("-f", "--file")
 # Options that take a value, then options that take none.

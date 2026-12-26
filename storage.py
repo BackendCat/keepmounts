@@ -212,13 +212,20 @@ def live_rows(container):
 
 def data_mounts(current, config, service, image, inherit, compose):
     """A planned project file can stand for a live file bind, never a volume."""
-    targets = set()
+    targets, mounted = set(), set()
     for key, folder in (("secrets", "/run/secrets/"), ("configs", "/")):
         for item in service.get(key) or []:
             name = item.get("target") or item["source"]
-            targets.add(parts(name if name.startswith("/") else folder + name))
+            target = parts(name if name.startswith("/") else folder + name)
+            targets.add(target)
+            source = (config.get(key) or {}).get(item["source"]) or {}
+            # Compose writes these into the container, or refuses to create it. Nothing is mounted over data.
+            if not any(source.get(kind) for kind in ("content", "environment", "external")):
+                mounted.add(target)
     live = live_rows(current)
-    files = {r.target for r in live if compose and r.kind == "bind" and r.target in targets}
+    # A bind where the service still declares a volume of its own is data, not an earlier project file.
+    declared = {parts(m["target"]) for m in service.get("volumes", [])} - mounted
+    files = {r.target for r in live if compose and r.kind == "bind" and r.target in targets and r.target not in declared}
     old = [r for r in live if r.target not in files]
     planned = planned_rows(config, service, image, old if inherit else [])
     # A file also blocks any mount below it. Compare the resulting tree at
@@ -226,13 +233,13 @@ def data_mounts(current, config, service, image, inherit, compose):
     new = []
     blocked = set()
     for row in planned:
-        parent = next((row.target[:i] for i in range(len(row.target)) if row.target[:i] in targets), None)
+        parent = next((row.target[:i] for i in range(len(row.target)) if row.target[:i] in mounted), None)
         if parent is not None:
             blocked.add(parent)
-        elif row.target not in targets:
+        elif row.target not in mounted:
             new.append(row)
     volumes = {r.target for r in old + planned if r.kind == "volume"}
-    for path in sorted(targets):
+    for path in sorted(mounted):
         if path in blocked or any(path[:i] in volumes for i in range(len(path) + 1)):
             # A file already here still blocks a newly requested child mount.
             if path in files:

@@ -411,6 +411,33 @@ class Preview(unittest.TestCase):
         del self.service["configs"]
         self.assertIn("/data/app.conf", self.preview(78))
 
+    def test_inline_config_and_secret_are_no_mounts(self):
+        for key in ("configs", "secrets"):
+            for definition in ({"content": "a=1"}, {"environment": "WORD"}, {"external": True}):
+                with self.subTest(key=key, definition=definition):
+                    self.service.pop("configs", None)
+                    self.service.pop("secrets", None)
+                    self.service[key] = [{"source": "word", "target": "/data/app.ini"}]
+                    self.config[key] = {"word": definition}
+                    self.preview(0)
+
+    def test_config_from_a_file_still_hides_data(self):
+        self.service["configs"] = [{"source": "settings", "target": "/data/app.ini"}]
+        self.config["configs"] = {"settings": {"file": "/example/app.ini"}}
+        self.assertIn("project file", self.preview(78))
+
+    def test_file_config_becomes_inline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.old["Mounts"].append({"Type": "bind", "Destination": "/data/app.ini", "Source": folder})
+            self.service["configs"] = [{"source": "settings", "target": "/data/app.ini"}]
+            self.config["configs"] = {"settings": {"content": "a=1"}}
+            self.preview(0)
+            # The service's own bind at the same path is still compared.
+            self.service["volumes"].append({"type": "bind", "target": "/data/app.ini", "source": folder})
+            self.preview(0)
+            self.service["volumes"][-1]["source"] = "/"
+            self.assertIn(folder, self.preview(78))
+
     def test_edited_file_is_no_other_folder(self):
         self.bind("/sample")
         file, edited = (os.stat_result((0o100644, inode, 11, 0, 0, 0, 0, 0, 0, 0)) for inode in (55, 57))

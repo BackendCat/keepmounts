@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.4 - 2026-12-26
+
+- No longer stop for a config or secret with `content` or `environment` inside a volume. Compose mounts nothing for it, so 0.2.2 and 0.2.3 stopped every update of such a service.
+
 ## 0.2.3 - 2026-12-26
 
 - Stop after a project folder rename even when Compose named the built image after the folder. Show how to keep the old project name even if the new image is missing.

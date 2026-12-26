@@ -69,7 +69,13 @@ def main(count, start=0):
     for volume in VOLUMES:
         vacant("volume", volume)
     for i in (1, 2):
-        Path(PREFIX + str(i)).mkdir()
+        base = Path(PREFIX + str(i))
+        base.mkdir()
+        # Keep every possible bind directory removable by the test user.
+        for target in TARGETS:
+            for parent in TARGETS:
+                if target.startswith(parent + "/"):
+                    (base / Path(target).relative_to(parent)).mkdir(parents=True, exist_ok=True)
     created = []
     try:
         for volume in VOLUMES:

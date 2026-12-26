@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
+from functools import cache
 
 
 class Unknown(ValueError):
@@ -47,17 +49,22 @@ class Mount:
     offset: tuple = ()
     key: str = ""
     doubt: str = ""
+    create: bool = False
 
     def at(self, path):
         return replace(self, target=path, offset=self.offset + path[len(self.target):])
 
     def location(self):
-        return ((self.kind, self.name), *self.offset)
+        return (self.kind, self.name, *self.offset)
 
     def show(self):
         if self.kind == "bind":
             return "host " + path_text(self.offset)
-        return f"{self.kind} {self.name}{path_text(self.offset)}"
+        if self.kind == "volume":
+            return "volume " + self.name + (path_text(self.offset) if self.offset else "")
+        if self.kind == "anonymous":
+            return "a new anonymous volume"
+        return "a new tmpfs" if self.kind == "tmpfs" else "the container filesystem"
 
 
 def table(rows):
@@ -83,44 +90,71 @@ def relevant(rows, root):
     return [r for r in rows if r is parent or below(r.target, root)]
 
 
-def compare(oldrows, newrows, oldroot, newroot):
-    """No fallback verdict if the binary is absent or its reply is inconsistent."""
+@cache
+def executable():
+    # In the installed zipapp the checker never lands in a shared directory.
+    archive = getattr(__loader__, "archive", None)
+    if not archive:
+        default = Path(__file__).resolve().parent / ".cache" / "locations"
+        return os.environ.get("MOUNTTRACE_CORE", default), ()
+    with zipfile.ZipFile(archive) as bundle:
+        binary = bundle.read("locations")
+    fd = os.memfd_create("keepmounts", os.MFD_CLOEXEC | getattr(os, "MFD_EXEC", 0))
+    with os.fdopen(fd, "wb", closefd=False) as out:
+        out.write(binary)
+    return f"/proc/self/fd/{fd}", (fd,)
+
+
+def checker(mode, raw):
+    require(len(raw) <= 16 * 1024 * 1024, "input exceeds 16 MiB, split the project")
+    binary, descriptors = executable()
+    return subprocess.run([binary, mode], input=raw, capture_output=True, timeout=15,
+                          pass_fds=descriptors)
+
+
+def compare_all(oldrows, newrows, roots):
     before, after = rooted(oldrows, "old"), rooted(newrows, "new")
-    symbols = {}
 
-    def encode(tokens):
-        return "/".join(str(symbols.setdefault(token, len(symbols))) for token in tokens)
+    def plan(rows):
+        require(len(rows) <= 256, "too many mount targets, split the service")
+        return [(r.target, r.location()) for r in rows]
 
-    def arguments(rows):
-        require(len(rows) <= 256, "too many mount targets")
-        return [arg for r in rows for arg in (encode(reversed(r.target)), encode(r.location()))]
+    request = dict(roots=roots, before=plan(before), after=plan(after))
+    call = checker("trees", json.dumps(request).encode())
+    if call.returncode == 0 and call.stdout == b"same\n":
+        return []
+    require(call.returncode == 1 and call.stdout, "checker failed, check limits and installation")
 
-    binary = os.environ.get("MOUNTTRACE_CORE", Path(__file__).resolve().parent / ".cache" / "locations")
-    roots = [encode(reversed(oldroot)), encode(reversed(newroot))]
-    call = subprocess.run([binary, "subtree-v1", *roots, *arguments(before), "--", *arguments(after)],
-                          capture_output=True, text=True, timeout=12)
-    if call.returncode == 0 and call.stdout == "same\n":
-        return None
-    require(call.returncode == 1 and call.stdout.startswith("changed "), "checker failed")
-    ids = read_json(call.stdout[8:])
-    names = list(symbols)
-    require(isinstance(ids, list) and all(type(i) is int and 0 <= i < len(names) for i in ids),
-            "invalid witness")
-    suffix = tuple(names[i] for i in reversed(ids))
-    require(all(isinstance(c, str) for c in suffix), "invalid path id")
-    old = covering(before, oldroot + suffix).at(oldroot + suffix)
-    new = covering(after, newroot + suffix).at(newroot + suffix)
-    require(old.location() != new.location(), "witness disagrees with plan")
-    return suffix, old, new
+    differences = []
+    for line in dict.fromkeys(call.stdout.splitlines()):
+        index, sep, raw = line.partition(b" ")
+        suffix = json.loads(raw)
+        require(sep and index.isdigit() and int(index) < len(roots) and isinstance(suffix, list)
+                and all(isinstance(c, str) for c in suffix), "invalid witness")
+        oldroot, newroot = roots[int(index)]
+        oldpath, newpath = oldroot + tuple(suffix), newroot + tuple(suffix)
+        old = covering(before, oldpath).at(oldpath)
+        new = covering(after, newpath).at(newpath)
+        require(old.location() != new.location(), "witness disagrees with plan")
+        differences.append((oldroot, newroot, old, new))
+    require(differences, "missing witness")
+    return differences
+
+
+def compare(oldrows, newrows, oldroot, newroot):
+    changes = compare_all(oldrows, newrows, [(oldroot, newroot)])
+    if changes:
+        _, _, old, new = changes[0]
+        return old.target[len(oldroot):], old, new
 
 
 def volume(target, name, offset, key, driver, options):
-    reason = "" if driver == "local" and not options else "driver or volume options need inspection"
+    reason = "" if driver == "local" and not options else "check the volume driver and its storage options"
     return Mount(target, "volume", identifier(name), parts(offset, False), key, reason)
 
 
-def bind(target, source):
-    return Mount(target, "bind", "", parts(source), doubt="host links and mount identity unknown")
+def bind(target, source, create=False):
+    return Mount(target, "bind", "", parts(source), create=create)
 
 
 def live_rows(container):
@@ -185,7 +219,9 @@ def planned_rows(config, service, image, inherited):
                 row = volume(target, definition["name"], offset, identifier(key),
                              definition.get("driver") or "local", definition.get("driver_opts"))
         elif kind == "bind":
-            row = bind(target, m["source"])
+            options = m.get("bind")
+            create = options is not None and options.get("create_host_path", True)
+            row = bind(target, m["source"], create)
         elif kind == "tmpfs":
             row = Mount(target, "tmpfs", "fresh")
         else:
@@ -202,14 +238,7 @@ def planned_rows(config, service, image, inherited):
     return list(entries.values())
 
 
-def unique(items):
-    obj = {}
-    for key, value in items:
-        require(key not in obj, "duplicate JSON key")
-        obj[key] = value
-    return obj
-
-
 def read_json(raw):
-    require(len(raw) <= 16 * 1024 * 1024, "JSON too large")
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=lambda _: require(False, "invalid JSON"))
+    call = checker("metadata", raw if isinstance(raw, bytes) else raw.encode())
+    require(call.returncode == 0, "invalid or duplicate Docker JSON, check docker compose config")
+    return json.loads(call.stdout)

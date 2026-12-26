@@ -44,7 +44,7 @@ A program that stops everything would keep most of these promises. So the page a
 |---|---|---|
 | After `--override`, the next check compares with the new container. Going back to the old storage then stops too | tests | `tests/history.py` |
 | One service with a problem stops the whole command | tests | `tests/everyday.py` one_service |
-| The command that it prints for a renamed project keeps all other arguments, and passes | tests | `test_repair_and_retry`, `tests/everyday.py` folder_renamed |
+| The rename command restores the project name and keeps the other arguments | tests | `test_repair_and_retry`, `tests/everyday.py` folder_renamed |
 
 ## What it relies on
 

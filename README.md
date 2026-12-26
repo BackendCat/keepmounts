@@ -87,7 +87,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 
 The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. In a build with proofs, the comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
 
-The proof does not cover the part in Python, which reads the answers of Docker and Compose. That part is [tested](docs/guarantees.md) with real containers: 36 everyday changes, 200 random ones, and the updates of 34 public images. Of those images, only the two named above were stopped.
+The Python reader is [tested](docs/guarantees.md) separately. Tests cover 36 everyday changes and 200 random ones. Stand-ins reproduce 34 image updates. Three of 68 configurations stop, two for PostgreSQL 18 and one for Uptime Kuma 2.
 
 ## Limits
 

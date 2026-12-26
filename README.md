@@ -32,16 +32,16 @@ These lines download the program and print the example, without Docker:
 
 <!-- script -->
 ```bash
-curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.0/keepmounts-0.2.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum --check --quiet keepmounts-0.2.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf keepmounts-0.2.0-linux-x86_64.tar.gz &&
-  ./keepmounts-0.2.0-linux-x86_64/keepmounts --demo
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.1/keepmounts-0.2.1-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.2.1-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.2.1-linux-x86_64.tar.gz &&
+  ./keepmounts-0.2.1-linux-x86_64/keepmounts --demo
 ```
 
 Then put it where your scripts find it:
 
 ```bash
-sudo install keepmounts-0.2.0-linux-x86_64/keepmounts /usr/local/bin/
+sudo install keepmounts-0.2.1-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
 ## In an update script

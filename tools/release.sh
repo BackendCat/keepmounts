@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/.*version = "\([^"]*\)".*/\1/p' MODULE.bazel)
-grep -Fxq "VERSION = \"$version\"" keepmounts
+grep -Fxq "VERSION = \"$version\"" command.py
 if [[ -n $(git status --porcelain) ]]; then
   echo "Commit changes before making a release." >&2
   exit 1

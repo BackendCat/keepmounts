@@ -1,93 +1,61 @@
 #!/usr/bin/env python3
-"""Check the running services, then run docker compose up unless storage changes."""
-import argparse
+"""Compare the storage of the containers that exist with what docker compose up would use, then run it."""
 import json
 import os
+import re
 import shlex
+import signal
 import subprocess
 import sys
+from dataclasses import replace
 from os import stat
+from stat import S_ISDIR
 
-from storage import (Unknown, below, compare_all, covering, identifier, live_rows, parts,
+from command import FILE, settings
+from storage import (Unknown, below, compare_all, covering, handed, identifier, live_rows, parts,
                      path_text, planned_rows, read_json, relevant, require, table)
 
 STOP = 78
-VERSION = "0.1.0"
+MALFORMED = (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError)
+LABEL = "com.docker.compose."
+FILES = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
+# Docker or the operator mounts these from the host. None of them holds data of a service.
+SYSTEM = [parts(p) for p in ("/dev", "/proc", "/sys", "/run/secrets", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf")]
 
 
-def docker(*args):
-    call = subprocess.run(["docker", *args], capture_output=True, timeout=30)
-    require(call.returncode == 0, f"docker {args[0]} failed, check Docker access and Compose config")
+def run(*words):
+    call = subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    reason = call.stderr.decode(errors="replace").strip().splitlines()[-3:]
+    require(call.returncode == 0, "\n  ".join([shlex.join(words[:3]) + " failed", *reason]))
     return call.stdout
 
 
-def inspect(kind, name):
-    reply = read_json(docker(kind, "inspect", "--", name))
-    require(isinstance(reply, list) and len(reply) == 1, f"check the {kind} name")
-    return reply[0]
+def inspect(kind, *names):
+    reply = read_json(run("docker", kind, "inspect", "--", *names))
+    require(isinstance(reply, list) and len(reply) == len(names), f"check the {kind} name")
+    return reply
 
 
-def assignments(values):
-    pairs = {}
-    for value in values:
-        key, sep, item = value.partition("=")
-        require(sep and item and key not in pairs, "expected distinct SERVICE=VALUE options")
-        pairs[identifier(key)] = item
-    return pairs
+def containers(**labels):
+    """Also stopped ones. One-off containers of docker compose run are no part of a service."""
+    wanted = [word for key, value in {**labels, "oneoff": "False"}.items()
+              for word in ("--filter", f"label={LABEL}{key}={value}")]
+    names = run("docker", "container", "ls", "-aq", "--no-trunc", *wanted).decode().split()
+    return inspect("container", *names) if names else []
 
 
-def settings(argv):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
-                                     usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]")
-    parser.add_argument("--version", action="version", version=VERSION)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="check only, never start services")
-    mode.add_argument("--override", action="store_true", help="run even after a storage warning")
-    mode.add_argument("--after-down", action="store_true", help="preview only, assume no anonymous reuse")
-    mode.add_argument("--demo", action="store_true", help="show a named volume change offline")
-    parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
-                        help="identify a running predecessor after a rename")
-    parser.add_argument("--root", action="append", default=[], metavar="SERVICE=/OLD[,/NEW]",
-                        help="only compare this directory and its children for this service")
-    parser.add_argument("command", nargs=argparse.REMAINDER)
-    opts = parser.parse_args(argv)
-    opts.old = assignments(opts.old)
-    opts.root = assignments(opts.root)
-    args = opts.command
-    if opts.demo:
-        require(not (args or opts.old or opts.root), "use --demo alone")
-        return opts
-    require(args[:2] == ["docker", "compose"], "expected docker compose [options] up")
-    i = 2
-    while i < len(args) and args[i] != "up":
-        require(args[i] in ("-p", "--project-name", "-f", "--file", "--project-directory",
-                            "--env-file", "--profile") and i + 1 < len(args)
-                and not args[i+1].startswith("-"), "use separate Compose option values and files on disk")
-        i += 2
-    require(i < len(args), "expected up")
-    opts.flags = args[2:i]
-    opts.renew = opts.after_down
-    opts.never = False
-    opts.services = []
-    i += 1
-    while i < len(args):
-        arg = args[i]
-        if arg in ("--renew-anon-volumes", "-V"):
-            opts.renew = True
-        elif args[i:i+2] == ["--pull", "never"] or arg == "--pull=never":
-            opts.never = True
-            i += int(arg == "--pull")
-        elif arg not in ("-d", "--detach", "--force-recreate", "--no-build", "--wait"):
-            require(not arg.startswith("-"), "unsupported up option, see the command guide")
-            opts.services.append(identifier(arg))
-        i += 1
-    return opts
+def label(container, name):
+    return (container["Config"].get("Labels") or {}).get(LABEL + name, "")
 
 
 def pgdata(config):
     paths = [e[7:] for e in config.get("Env") or [] if e.startswith("PGDATA=")]
     require(len(paths) <= 1, "set --root to resolve duplicate PGDATA")
     return paths[0] if paths else None
+
+
+def system(row):
+    return any(below(row.target, path) for path in SYSTEM)
 
 
 def roots(explicit, current, service, image, old):
@@ -97,7 +65,7 @@ def roots(explicit, current, service, image, old):
         return [(parts(paths[0]), parts(paths[-1]))]
 
     requests = []
-    targets = {r.target for r in old if r.kind in ("volume", "bind")}
+    targets = {r.target for r in old if r.kind == "volume" or (r.kind == "bind" and not system(r))}
     declared = current.get("Volumes") or {}
     require(isinstance(declared, dict), "check the old image volume declarations")
     entries = table(old)
@@ -117,70 +85,100 @@ def roots(explicit, current, service, image, old):
 def local_host():
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
-        endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode().strip()
+        endpoint = run("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode().strip()
     require(endpoint.startswith("unix:///"), "run keepmounts on the Docker host to check host folders")
 
 
+def live_root(container):
+    """Where this host sees the files of the container, or None if it can't."""
+    pid = container["State"].get("Pid")
+    if not container["State"]["Running"] or not pid:
+        return None
+    try:
+        # With Docker Desktop the number belongs to another machine.
+        with open(f"/proc/{pid}/cgroup", encoding="ascii") as groups:
+            return f"/proc/{pid}/root" if container["Id"] in groups.read() else None
+    except OSError:
+        return None
+
+
 def bind_issues(current, before, after):
-    binds = [r for r in after if r.kind == "bind"]
+    earlier = [r for r in before if r.kind == "bind"]
+    held = {r.offset for r in earlier} | {r.target for r in before if r.kind != "tmpfs"}
+    binds = [r for r in after if r.kind == "bind" and not system(r)]
     if not binds:
         return
-    try:
-        local_host()
-    except Unknown as error:
-        yield str(error)
-        return
-
+    local_host()
+    live = live_root(current)
     for row in binds:
         source = path_text(row.offset)
-        target = path_text(row.target)
         try:
             host = stat(source)
         except FileNotFoundError:
-            action = ("Docker will make an empty folder there" if row.create
-                      else "Docker needs that path to exist")
-            yield (f"{source} is missing. {action}. "
-                   f"Preserve the running data at {target} before restoring the source.")
+            if row.offset in held or row.target in held:
+                action = ("Docker will make an empty folder there" if row.create
+                          else "Docker needs that path to exist")
+                yield (f"{source} is missing. {action}. Copy the data at {path_text(row.target)} "
+                       "out of the container, or mount the disk again, before you update.")
             continue
-        except OSError:
-            yield f"Cannot inspect {source}. Check its permissions and mount on this host."
+        except PermissionError:
+            continue
+        except OSError as error:
+            yield f"Cannot look at {source}: {error.strerror}. Check the disk or the network mount."
             continue
 
-        for old in before:
-            if old.kind != "bind" or old.offset != row.offset:
+        # Editors replace a file by a new one of the same name, so only folders tell something.
+        if not live or not S_ISDIR(host.st_mode):
+            continue
+        for old in earlier:
+            if old.offset != row.offset:
                 continue
-            # Unprivileged users often cannot traverse another process's root.
-            pid = current["State"]["Pid"]
-            require(type(pid) is int and pid > 0, "check the running container PID")
             try:
-                live = stat(f"/proc/{pid}/root" + path_text(old.target))
-            except PermissionError:
-                continue
+                seen = stat(live + path_text(old.target))
             except OSError:
-                yield f"Cannot see {target} in the running container. Check its PID and mount."
+                # Only root may look into the containers of others.
                 continue
-            if not os.path.samestat(host, live):
-                yield (f"{source} now points somewhere else. The running container still sees "
-                       f"the old mount at {path_text(old.target)}. Copy its data before replacing it.")
+            if not os.path.samestat(host, seen):
+                yield (f"{source} is another folder now. The running container still has the earlier one "
+                       f"at {path_text(old.target)}. Copy its data out before you update.")
 
 
-def volume_issues(before, after, config):
-    names = set()
-    for row in before + after:
-        if row.doubt:
-            yield f"{row.name} needs a manual check. Verify the driver and its storage options."
-        if row.kind != "volume" or row.name in names:
-            continue
-        external = row.key and config["volumes"][row.key].get("external")
-        if row in before or external:
-            names.add(row.name)
-            try:
-                info = inspect("volume", row.name)
-                if info["Name"] == row.name and info["Driver"] == "local" and not info.get("Options"):
-                    continue
-            except Unknown:
-                pass
-            yield f"Check docker volume inspect {row.name} for its name, driver and storage options."
+def follow_move(container, old, new, command):
+    """If the project folder has moved, folders named relative to it are the same storage at another path."""
+    home = label(container, "project.working_dir")
+    now = project_folder(command)
+    if not home or not now or not gone(home):
+        return old
+    sources = {r.target: path_text(r.offset) for r in new if r.kind == "bind"}
+
+    def moved(row):
+        source = path_text(row.offset)
+        place = os.path.normpath(os.path.join(now, os.path.relpath(source, home)))
+        if row.kind != "bind" or sources.get(row.target) != place or not gone(source) or empty(place):
+            return row
+        return replace(row, offset=parts(place))
+
+    return [moved(row) for row in old]
+
+
+def empty(path):
+    try:
+        return S_ISDIR(stat(path).st_mode) and not os.listdir(path)
+    except PermissionError:
+        # Databases keep their folder to themselves.
+        return False
+    except OSError:
+        return True
+
+
+def gone(path):
+    try:
+        stat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    return False
 
 
 def yaml(value):
@@ -267,67 +265,141 @@ def changes(oldrows, newrows, requests, config):
 
 
 def report(current, old, new, requests, config, narrowed):
-    implicit = ("/dev", "/proc", "/sys", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf")
-    for pair in requests:
-        for root in pair:
-            for path in implicit:
-                require(not below(root, parts(path)) and not below(parts(path), root),
-                        "Docker manages part of this path, narrow --root to your data directory")
+    if narrowed:
+        for path in {path for pair in requests for path in pair}:
+            require(not any(below(path, s) or below(s, path) for s in SYSTEM),
+                    "Docker manages part of this path, narrow --root to your data directory")
     before = list(dict.fromkeys(r for a, _ in requests for r in relevant(old, a)))
-    after = list(dict.fromkeys(r for _, b in requests for r in relevant(new, b)))
-    if not narrowed:
-        after = new
+    after = [r for _, b in requests for r in relevant(new, b)] if narrowed else new
     issues = list(changes(old, new, requests, config)) if requests else []
-    issues.extend(bind_issues(current, before, after))
-    issues.extend(volume_issues(before, after, config))
-    return list(dict.fromkeys(issues))
+    issues.extend(bind_issues(current, before, list(dict.fromkeys(after))))
+    return issues
 
 
-def keep_project(opts, previous):
-    flags = []
-    for i in range(0, len(opts.flags), 2):
-        if opts.flags[i] not in ("-p", "--project-name"):
-            flags.extend(opts.flags[i:i+2])
-    tail = opts.command[2 + len(opts.flags):]
-    return shlex.join(["keepmounts", "docker", "compose", "-p", previous, *flags, *tail])
+def compose_file(command):
+    """The first Compose file, as Compose writes it on its containers. None if it isn't clear."""
+    named = command.values(*FILE)
+    if named:
+        return os.path.abspath(named[0])
+    folder = os.path.abspath((command.values("--project-directory") or ["."])[-1])
+    while not os.environ.get("COMPOSE_FILE"):
+        for name in FILES:
+            if os.path.isfile(os.path.join(folder, name)):
+                return os.path.join(folder, name)
+        if folder == "/":
+            break
+        folder = os.path.dirname(folder)
+    return None
+
+
+def project_folder(command):
+    named = command.values("--project-directory")
+    file = compose_file(command)
+    return os.path.abspath(named[-1]) if named else file and os.path.dirname(file)
+
+
+def repository(image):
+    head, slash, name = image.partition("@")[0].rpartition("/")
+    return head + slash + name.partition(":")[0]
+
+
+def earlier_names(config, key, image, command):
+    """Containers that this service left under another project name or another service name."""
+    file = compose_file(command)
+    for other in containers(service=key):
+        same_file = file and label(other, "project.config_files").split(",")[0] == file
+        home = label(other, "project.working_dir")
+        moved = home and gone(home) and repository(other["Config"]["Image"]) == repository(image)
+        if label(other, "project") != config["name"] and (same_file or moved):
+            yield other
+
+    leftover = [c for c in containers(project=config["name"])
+                if repository(c["Config"]["Image"]) == repository(image)]
+    if leftover:
+        known = run(*command.config("--profile", "*", "config", "--services")).decode().split()
+        yield from (c for c in leftover if label(c, "service") not in known)
+
+
+def first_start(config, key, service, command):
+    """Nothing to compare with. Say which storage will be new, since only a person knows if that is right."""
+    fresh = []
+    for item in service.get("volumes", []):
+        source = item.get("source")
+        if item["type"] == "bind" and gone(source):
+            fresh.append("folder " + source)
+        if item["type"] != "volume" or not source:
+            continue
+        name = config["volumes"][source]["name"]
+        found = run("docker", "volume", "ls", "-q", "--filter", f"name=^{re.escape(name)}$").decode().split()
+        if found or config["volumes"][source].get("external"):
+            continue
+        fresh.append("volume " + name)
+        before = run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={config['name']}",
+                     "--filter", f"label={LABEL}volume={source}").decode().split()
+        require(not before, f"volume {source} was {' and '.join(before)} before, and {name} would be new and empty")
+    if fresh:
+        print(f"{key}: first start, nothing to compare. New and empty: {', '.join(fresh)}.", file=sys.stderr)
+
+
+def local_image(service, name, command):
+    policy = ([p for p in command.values("--pull") if p != "policy"] or [service.get("pull_policy") or "missing"])[-1]
+    require(policy != "build" or command.has("--no-build"),
+            "run docker compose build first, then up with --no-build")
+    require(policy in ("missing", "if_not_present", "never", "build"),
+            "up would pull another image after this check. Run docker compose pull first, then up with --pull never")
+    try:
+        image, = inspect("image", name)
+    except Unknown:
+        step = "build" if service.get("build") else "pull"
+        raise Unknown(f"no image {name} here yet, run docker compose {step} first") from None
+    platform = (service.get("platform") or "").split("/")
+    require(platform == [""] or platform[:2] == [image.get("Os"), image.get("Architecture")],
+            "the image here is for another platform, run docker compose pull first")
+    return image["Config"] or {}
 
 
 def check(config, key, service, opts):
     project = identifier(config["name"])
-    count = service.get("deploy", {}).get("replicas", service.get("scale", 1))
-    require(count == 1, "check each replica manually, only one is supported")
-    container = identifier(opts.old.get(key) or service.get("container_name") or f"{project}-{key}-1")
-    try:
-        current = inspect("container", container)
-    except Unknown:
-        raise Unknown(f"Cannot inspect {container}. Check the project name or pass --from {key}=OLD_CONTAINER.") from None
-    require(current["Name"] == "/" + container, "check the container name")
-    labels = current["Config"].get("Labels") or {}
-    require(labels.get("com.docker.compose.service") == key, "check the old service label")
-    require(current["State"]["Running"], "start the predecessor before checking")
-    require(labels.get("com.docker.compose.container-number", "1") == "1"
-            and labels.get("com.docker.compose.oneoff", "false").lower() == "false", "check replica 1")
-    previous = identifier(labels["com.docker.compose.project"])
-    require(not service.get("build") and service.get("image"), "use a locally built image by name")
-    require(not service.get("platform"), "check the platform-specific image manually")
-    ref = service["image"]
-    tag = ref.rsplit("/", 1)[-1]
-    fixed = "@" in ref or (":" in tag and not tag.endswith(":latest"))
-    require(opts.never or service.get("pull_policy") == "never" or
-            (fixed and service.get("pull_policy") in (None, "missing", "if_not_present")),
-            "pull the intended image first, then use up --pull never")
-    try:
-        image = inspect("image", ref)["Config"]
-    except Unknown:
-        raise Unknown("pull the intended image before checking") from None
+    if service.get("provider"):
+        return
+    name = service.get("image") or f"{project}-{key}"
+    if key in opts.old:
+        found = inspect("container", opts.old[key])
+    else:
+        found = containers(project=project, service=key) or list(earlier_names(config, key, name, opts.command))
+    if not found:
+        first_start(config, key, service, opts.command)
+        return
 
-    old = live_rows(current)
-    inherited = old if previous == project and not opts.renew else []
+    image = local_image(service, name, opts.command)
+    for current in found:
+        yield from compare_one(config, key, service, image, current, opts)
+
+    count = service.get("scale", service.get("deploy", {}).get("replicas", 1))
+    for scale in opts.command.values("--scale"):
+        target, _, number = scale.partition("=")
+        count = int(number) if target == key else count
+    if len(found) > count:
+        kept = {volume["name"] for volume in config.get("volumes", {}).values()}
+        for name in sorted({r.name for c in found for r in live_rows(c) if r.kind == "volume"} - kept):
+            yield (f"{len(found)} containers become {count}. Volume {name} belongs to one of them and may be left "
+                   "without a service. Copy its data out first.")
+
+
+def compare_one(config, key, service, image, current, opts):
+    project = config["name"]
+    before = label(current, "project")
+    ours = before == project and label(current, "service") == key
+    container = current["Name"].lstrip("/")
+    given = handed(service)
+    old = [r for r in live_rows(current) if r.target not in given]
+    inherited = old if ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes")) else []
     for entry in service.get("volumes", []):
         if entry.get("type") == "tmpfs":
             require(not any(r.target == parts(entry["target"]) and r.kind != "tmpfs" for r in inherited),
                     "check inheritance at the tmpfs target")
-    new = planned_rows(config, service, image, inherited)
+    new = [r for r in planned_rows(config, service, image, inherited) if r.target not in given]
+    old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)
     requests = roots(explicit, current["Config"], service, image, old)
     issues = report(current, old, new, requests, config, bool(explicit))
@@ -338,29 +410,43 @@ def check(config, key, service, opts):
             issues.append("PGDATA appeared or disappeared. Check the migration guide and set --root.")
         if not previous_dir or previous_dir == future_dir:
             issues.extend(image_changes(current["Config"], image, old, new))
-    if previous != project:
-        issues.insert(0, "Project changed. Avoid two writers. Keep the old project name with\n  "
-                      + keep_project(opts, previous))
-    return issues
+
+    if before and before != project:
+        yield (f"Container {container} is from the project {before}. It keeps running beside the new one. "
+               "Keep the old project name with\n  "
+               + shlex.join(["keepmounts", *opts.command.renamed(before)])
+               + "\n  If you want a second copy, run once with --override.")
+    elif not before:
+        yield f"Container {container} was not made by Compose and stays as it is. Stop it before you start this service."
+    elif not ours and (issues or not opts.command.has("--remove-orphans")):
+        yield (f"Container {container} runs the same image and is not in the Compose file any more. If you "
+               f"renamed the service, both would use the same data. Stop {container} or add --remove-orphans.")
+    yield from issues
 
 
 def preview(opts):
-    version = docker("compose", "version", "--short").decode().strip().lstrip("v")
-    require(version.startswith("5.8."), "use Compose 5.8 to check volume reuse")
-    config = read_json(docker("compose", *opts.flags, "config", "--format", "json", *opts.services))
+    command = opts.command
+    version = run(*command.compose, "version", "--short").decode().strip().lstrip("v")
+    number = re.match(r"(\d+)\.(\d+)", version)
+    require(number and tuple(map(int, number.groups())) >= (2, 17),
+            f"Compose 2.17 or later is needed, this is {version}")
+    # Compose doubles each dollar sign, so that its answer can be read as a Compose file again.
+    config = read_json(run(*command.config("config", "--format", "json", *command.services)).replace(b"$$", b"$"))
     services = config["services"]
-    require(services and set(opts.services + list(opts.old) + list(opts.root)) <= services.keys(),
+    if command.has("--no-deps") and command.services:
+        services = {key: services[key] for key in command.services}
+    require(services and set(command.services + list(opts.old) + list(opts.root)) <= services.keys(),
             "check the selected service names")
     warnings = []
     for key, service in services.items():
         identifier(key)
         try:
-            issues = check(config, key, service, opts)
+            issues = list(check(config, key, service, opts))
         except Unknown as error:
             issues = [str(error)]
-        except (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError):
-            issues = ["Check the service definition and Docker inspect output."]
-        warnings.extend(key + ": " + issue for issue in issues)
+        except MALFORMED:
+            issues = ["Cannot read the service definition or the answer of docker inspect."]
+        warnings.extend(key + ": " + issue for issue in dict.fromkeys(issues))
     return warnings
 
 
@@ -375,19 +461,21 @@ def demo():
 
 
 def main(argv):
-    opts = settings(argv)
+    opts = settings(argv, __doc__)
     if opts.demo:
         return demo()
     warnings = preview(opts)
     for warning in warnings:
         print(warning, file=sys.stderr)
     if warnings and not opts.override:
-        if not (opts.check or opts.after_down):
-            print("Stopped before up. Preserve both copies if either has new writes.", file=sys.stderr)
+        if not opts.only_check:
+            print("Stopped before up. Nothing was changed.", file=sys.stderr)
         return STOP
-    if opts.check or opts.after_down:
+    if opts.only_check:
         return 0
-    os.execvp("docker", opts.command)
+    # Python ignores a closed pipe, and the program that takes its place would inherit that.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    os.execvp(opts.command.words[0], opts.command.words)
 
 
 if __name__ == "__main__":
@@ -395,8 +483,10 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except Unknown as error:
         print("keepmounts:", error, file=sys.stderr)
-    except (OSError, subprocess.TimeoutExpired):
-        print("keepmounts: Check Docker access and the keepmounts installation.", file=sys.stderr)
-    except (ValueError, TypeError, IndexError, KeyError, AttributeError, RecursionError):
-        print("keepmounts: Check Compose config and Docker inspect output.", file=sys.stderr)
+    except subprocess.TimeoutExpired as error:
+        print("keepmounts: no answer within a minute from", shlex.join(error.cmd[:3]), file=sys.stderr)
+    except OSError as error:
+        print("keepmounts:", error, file=sys.stderr)
+    except MALFORMED:
+        print("keepmounts: Cannot read the answer of Compose or Docker.", file=sys.stderr)
     sys.exit(STOP)

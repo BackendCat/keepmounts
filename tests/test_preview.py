@@ -2,6 +2,7 @@ import io
 import os
 import tempfile
 import json
+import re
 import runpy
 import unittest
 from contextlib import redirect_stderr
@@ -22,32 +23,50 @@ class Preview(unittest.TestCase):
         self.config = {"name": "night-mounts-test", "services": {"db": self.service},
                        "volumes": {"store": {"name": "night-mounts-disk"}}}
         self.image = {"Config": {"Env": ["PGDATA=/data/db"], "Volumes": {}}}
-        self.old = {"Name": "/night-mounts-test-db-1", "State": {"Running": True, "Pid": 123},
-                    "Config": {"Env": ["PGDATA=/data/db"], "Labels": {
+        self.old = {"Name": "/night-mounts-test-db-1", "Id": "f00", "State": {"Running": True, "Pid": 123},
+                    "Config": {"Env": ["PGDATA=/data/db"], "Image": "sample:v1", "Labels": {
                         "com.docker.compose.service": "db",
                         "com.docker.compose.project": "night-mounts-test"}},
                     "Mounts": [{"Type": "volume", "Destination": "/data",
                                 "Name": "night-mounts-disk", "Driver": "local"}],
                     "HostConfig": {}}
-        self.volume = {"Driver": "local", "Name": "night-mounts-disk"}
+        self.version = b"5.8.0"
+        self.others = []
+        self.volumes = []
 
-    def engine(self, *args):
-        if args == ("compose", "version", "--short"):
-            return b"5.8.0"
-        if args == ("compose", "config", "--format", "json"):
-            return json.dumps(self.config)
-        if args[:2] == ("context", "inspect"):
+    def engine(self, *words):
+        if words[-2:] == ("version", "--short"):
+            return self.version
+        if "--services" in words:
+            return "\n".join(self.config["services"]).encode()
+        if "config" in words:
+            return json.dumps(self.config).encode()
+        kind, action = words[1:3]
+        if kind == "context":
             return b"unix:///var/run/docker.sock"
-        self.assertEqual(args[1:3], ("inspect", "--"))
-        item = {"image": self.image, "volume": self.volume, "container": self.old}[args[0]]
-        return json.dumps([item])
+        known = {c["Name"][1:]: c for c in [*self.others, *([self.old] if self.old else [])]}
+        if action == "ls":
+            wanted = [w.removeprefix("label=").split("=", 1) for w in words if w.startswith("label=")]
+            if kind == "volume":
+                names = [n for n, labels in self.volumes if "name=^" + re.escape(n) + "$" in words
+                         or wanted and all(labels.get(k) == v for k, v in wanted)]
+                return "\n".join(names).encode()
+            return "\n".join(name for name, c in known.items() if all(
+                {"com.docker.compose.oneoff": "False", **c["Config"]["Labels"]}.get(k) == v
+                for k, v in wanted)).encode()
+        self.assertEqual((words[0], action, words[3]), ("docker", "inspect", "--"))
+        if kind == "image":
+            if not self.image:
+                raise Unknown("no such image")
+            return json.dumps([self.image]).encode()
+        return json.dumps([known[name] for name in words[4:]]).encode()
 
-    def preview(self, expected, *options, extra=()):
+    def preview(self, expected, *options, extra=(), note=False):
         errors = io.StringIO()
-        with patch.dict(main.__globals__, docker=self.engine), redirect_stderr(errors):
+        with patch.dict(main.__globals__, run=self.engine), redirect_stderr(errors):
             status = main(["--check", *options, *command, *extra])
         self.assertEqual(status, expected, errors.getvalue())
-        self.assertEqual(bool(errors.getvalue()), expected != 0)
+        self.assertEqual(bool(errors.getvalue()), expected != 0 or note)
         return errors.getvalue()
 
     def test_shadow_and_sibling(self):
@@ -103,7 +122,7 @@ class Preview(unittest.TestCase):
 
     def run_command(self, *options, status=37):
         errors = io.StringIO()
-        with patch.dict(main.__globals__, docker=self.engine), redirect_stderr(errors), \
+        with patch.dict(main.__globals__, run=self.engine), redirect_stderr(errors), \
                 patch("os.execvp", side_effect=SystemExit(status)) as execute:
             try:
                 code = main([*options, *command])
@@ -149,10 +168,11 @@ class Preview(unittest.TestCase):
 
     def test_same_path_evidence(self):
         self.bind("/sample")
-        first = os.stat_result((0, 55, 11, 0, 0, 0, 0, 0, 0, 0))
-        other = os.stat_result((0, 57, 11, 0, 0, 0, 0, 0, 0, 0))
-        for live, expected in [(first, 0), (other, 78), (PermissionError(), 0), (FileNotFoundError(), 78)]:
-            with patch.dict(main.__globals__, stat=Mock(side_effect=[first, live])):
+        first = os.stat_result((0o40755, 55, 11, 0, 0, 0, 0, 0, 0, 0))
+        other = os.stat_result((0o40755, 57, 11, 0, 0, 0, 0, 0, 0, 0))
+        for live, expected in [(first, 0), (other, 78), (PermissionError(), 0)]:
+            with patch.dict(main.__globals__, live_root=lambda _: "/proc/123/root",
+                            stat=Mock(side_effect=[first, live])):
                 self.preview(expected)
 
     def test_remote_host(self):
@@ -196,25 +216,124 @@ class Preview(unittest.TestCase):
         self.service["volumes"][0]["target"] = "/elsewhere"
         self.assertIn("visible at /elsewhere", self.preview(78))
 
-    def test_external_driver(self):
-        self.config["volumes"]["store"]["external"] = True
+    def test_the_name_is_enough_for_a_volume_with_a_driver(self):
+        self.config["volumes"]["store"].update(driver="nfs", driver_opts={"share": "nas:/disk"})
+        self.old["Mounts"][0]["Driver"] = "nfs"
         self.preview(0)
-        self.volume["Options"] = {"type": "nfs"}
+        self.config["volumes"]["store"]["name"] = "night-mounts-other"
         self.preview(78)
 
     def test_missing_predecessor_metadata(self):
         del self.old["Mounts"]
         self.preview(78)
 
-    def test_latest_is_not_a_stable_preview(self):
+    def test_only_a_pull_after_the_check_is_refused(self):
         self.service["image"] = "sample:latest"
-        self.preview(78)
-        self.service["pull_policy"] = "never"
         self.preview(0)
+        for policy in ("always", "daily", "every_12h", "refresh"):
+            self.service["pull_policy"] = policy
+            self.assertIn("docker compose pull first", self.preview(78))
+            self.preview(0, extra=["--pull", "never"])
+        self.service["pull_policy"] = "build"
+        self.assertIn("docker compose build first", self.preview(78))
+        self.preview(0, extra=["--no-build"])
+        del self.service["pull_policy"]
+        self.assertIn("docker compose pull first", self.preview(78, extra=["--pull=always"]))
 
-    def test_wrong_replica(self):
-        self.old["Config"]["Labels"]["com.docker.compose.container-number"] = "2"
-        self.preview(78)
+    def test_missing_image(self):
+        self.image = None
+        self.assertIn("docker compose pull first", self.preview(78))
+        self.service["build"] = {"context": "."}
+        self.assertIn("docker compose build first", self.preview(78))
+
+    def test_other_platform(self):
+        self.image.update(Os="linux", Architecture="amd64")
+        self.service["platform"] = "linux/amd64"
+        self.preview(0)
+        self.service["platform"] = "linux/arm64/v8"
+        self.assertIn("another platform", self.preview(78))
+
+    def replica(self, number, volume):
+        other = json.loads(json.dumps(self.old))
+        other["Name"] = f"/night-mounts-test-db-{number}"
+        other["Mounts"][0]["Name"] = volume
+        self.others.append(other)
+
+    def test_every_replica_is_compared(self):
+        self.service["scale"] = 2
+        self.replica(2, "night-mounts-disk")
+        self.preview(0)
+        self.replica(3, "night-mounts-stray")
+        self.assertIn("night-mounts-stray", self.preview(78))
+
+    def test_fewer_replicas(self):
+        self.service["volumes"] = [{"type": "volume", "target": "/data"}]
+        self.replica(2, "night-mounts-second")
+        self.preview(0, extra=["--scale", "db=2"])
+        self.assertIn("2 containers become 1", self.preview(78))
+        self.assertIn("2 containers become 0", self.preview(78, extra=["--scale=db=0"]))
+
+    def test_versions(self):
+        for version in (b"2.17.3", b"v2.40.3-desktop.1", b"2.39.1+ds1-0ubuntu1", b"5.9.0", b"6.0.0"):
+            self.version = version
+            self.preview(0)
+        for version in (b"1.29.2", b"2.16.0", b"dev"):
+            self.version = version
+            with self.assertRaises(Unknown):
+                self.preview(78)
+
+    def test_secret_hides_nothing_and_is_no_data(self):
+        self.old["Mounts"].append({"Type": "bind", "Destination": "/run/secrets/gone", "Source": "/made/up"})
+        self.old["Mounts"].append({"Type": "bind", "Destination": "/data/app.conf", "Source": "/made/up2"})
+        self.service.update(secrets=[{"source": "word"}], configs=[{"source": "conf", "target": "/data/app.conf"}])
+        self.preview(0)
+        del self.service["configs"]
+        self.assertIn("/data/app.conf", self.preview(78))
+
+    def test_edited_file_is_no_other_folder(self):
+        self.bind("/sample")
+        file, edited = (os.stat_result((0o100644, inode, 11, 0, 0, 0, 0, 0, 0, 0)) for inode in (55, 57))
+        with patch.dict(main.__globals__, live_root=lambda _: "/proc/123/root", stat=Mock(side_effect=[file, edited])):
+            self.preview(0)
+
+    def test_folder_that_only_root_may_enter(self):
+        self.bind("/sample")
+        with patch.dict(main.__globals__, stat=Mock(side_effect=PermissionError())):
+            self.preview(0)
+
+    def test_disk_that_does_not_answer(self):
+        self.bind("/sample")
+        with patch.dict(main.__globals__, stat=Mock(side_effect=OSError(116, "Stale file handle"))):
+            self.assertIn("Stale file handle", self.preview(78))
+
+    def test_container_on_another_machine(self):
+        # The test itself is no container, so its own process id stands for one that means something else here.
+        self.old["State"]["Pid"] = os.getpid()
+        self.assertIsNone(tool["live_root"](self.old))
+
+    def test_other_project_with_the_same_service_name(self):
+        """Many projects have a service db. Only the same file, or a folder that is gone, tells of a rename."""
+        labels = self.old["Config"]["Labels"]
+        labels.update({"com.docker.compose.project": "other", "com.docker.compose.project.working_dir": "/",
+                       "com.docker.compose.project.config_files": "/other/compose.yaml"})
+        self.assertIn("first start", self.preview(0, note=True))
+        labels["com.docker.compose.project.working_dir"] = "/made-up-keepmounts-path"
+        self.assertIn("from the project other", self.preview(78))
+        self.old["Config"]["Image"] = "registry:5000/another:v1"
+        self.preview(0, note=True)
+
+    def test_unmade_by_compose(self):
+        self.old["Config"]["Labels"] = {}
+        self.assertIn("was not made by Compose", self.preview(78, "--from", "db=night-mounts-test-db-1"))
+
+    def test_volume_with_another_name_after_down(self):
+        self.old = None
+        labels = {"com.docker.compose.project": "night-mounts-test", "com.docker.compose.volume": "store"}
+        self.assertIn("New and empty: volume night-mounts-disk", self.preview(0, note=True))
+        self.volumes = [("night-mounts-before", labels)]
+        self.assertIn("night-mounts-before before", self.preview(78))
+        self.volumes = [("night-mounts-disk", labels)]
+        self.preview(0)
 
     def test_unrelated_parent_is_not_a_repair(self):
         self.service["volumes"] = [{"type": "tmpfs", "target": "/data/db"}]
@@ -237,8 +356,14 @@ class Preview(unittest.TestCase):
             read_json('{"x":{"source":"a","source":"b"}}')
         with self.assertRaises(Unknown):
             main(["docker", "compose", "down"])
-        with self.assertRaises(Unknown):
-            main([*command, "--build"])
+        for words in (["--build"], ["-y"], ["--yes"], ["--watch"], ["--check"], ["--pull"], ["-dV"], ["--wait=false"]):
+            with self.assertRaises(Unknown):
+                main([*command, *words])
+        for words in (["docker", "compose", "-f", "-", "up"], ["docker", "compose", "-f-", "up"],
+                      ["docker", "compose", "restart"], ["docker", "up"], ["podman", "compose", "up"], [],
+                      ["sudo", *command]):
+            with self.assertRaises(Unknown):
+                main(words)
         with self.assertRaises(Unknown):
             planned_rows({}, {"volumes_from": ["other"]}, {}, [])
         with self.assertRaises(Unknown):

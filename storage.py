@@ -21,6 +21,9 @@ def require(condition, reason):
 def parts(path, absolute=True):
     require(isinstance(path, str) and path.startswith("/") == absolute, "expected a canonical path")
     require(not any(not c.isprintable() for c in path), "control character in path")
+    if absolute:
+        # Images may declare /data/, which Docker mounts at /data.
+        path = "/" + re.sub("/+", "/", path).strip("/")
     if path == ("/" if absolute else ""):
         return ()
     names = tuple(path[int(absolute):].split("/"))
@@ -48,7 +51,6 @@ class Mount:
     name: str
     offset: tuple = ()
     key: str = ""
-    doubt: str = ""
     create: bool = False
 
     def at(self, path):
@@ -96,7 +98,7 @@ def executable():
     archive = getattr(__loader__, "archive", None)
     if not archive:
         default = Path(__file__).resolve().parent / ".cache" / "locations"
-        return os.environ.get("MOUNTTRACE_CORE", default), ()
+        return os.environ.get("KEEPMOUNTS_CORE", default), ()
     with zipfile.ZipFile(archive) as bundle:
         binary = bundle.read("locations")
     fd = os.memfd_create("keepmounts", os.MFD_CLOEXEC)
@@ -148,9 +150,14 @@ def compare(oldrows, newrows, oldroot, newroot):
         return old.target[len(oldroot):], old, new
 
 
-def volume(target, name, offset, key, driver, options):
-    reason = "" if driver == "local" and not options else "check the volume driver and its storage options"
-    return Mount(target, "volume", identifier(name), parts(offset, False), key, reason)
+def volume(target, name, offset, key=""):
+    # Docker never changes the driver or the options of a volume that exists, so its name is enough.
+    return Mount(target, "volume", identifier(name), parts(offset, False), key)
+
+
+def tmpfs(target):
+    # It is empty after each start, also without an update. So one tmpfs counts as equal to another.
+    return Mount(target, "tmpfs", "")
 
 
 def bind(target, source, create=False):
@@ -175,27 +182,37 @@ def live_rows(container):
             opts = described.get("VolumeOptions") or {}
             offset = opts.get("Subpath", m.get("Subpath", ""))
             require(offset == m.get("Subpath", offset), "conflicting subpaths")
-            row = volume(target, m["Name"], offset, "", m["Driver"], None)
+            row = volume(target, m["Name"], offset)
         elif kind == "bind":
             row = bind(target, m["Source"])
         elif kind == "tmpfs":
-            row = Mount(target, "tmpfs", "old")
+            row = tmpfs(target)
         else:
-            raise Unknown("unsupported live mount")
+            raise Unknown(f"cannot check a mount of type {kind} at {m['Destination']}")
         rows.append(row)
     entries = table(rows)
     for path in host.get("Tmpfs") or {}:
         target = parts(path)
         if target in entries:
             require(entries[target].kind == "tmpfs", "conflicting tmpfs")
-        entries[target] = Mount(target, "tmpfs", "old")
+        entries[target] = tmpfs(target)
     require(detail.keys() <= entries.keys(), "incomplete live mount list")
     return list(entries.values())
 
 
+def handed(service):
+    """Targets of secrets and configs. They come from the project's files, so they are no data of the service."""
+    targets = set()
+    for key, folder in (("secrets", "/run/secrets/"), ("configs", "/")):
+        for item in service.get(key) or []:
+            name = item.get("target") or item["source"]
+            targets.add(parts(name if name.startswith("/") else folder + name))
+    return targets
+
+
 def planned_rows(config, service, image, inherited):
-    require(not any(service.get(k) for k in ("volumes_from", "secrets", "configs", "use_api_socket")),
-            "additional mounts need inspection")
+    for key in ("volumes_from", "use_api_socket"):
+        require(not service.get(key), f"cannot follow {key}, check this service by hand")
     previous = table(inherited)
 
     def anonymous(target):
@@ -214,21 +231,19 @@ def planned_rows(config, service, image, inherited):
             if not key:
                 row = anonymous(target)
             else:
-                definition = config["volumes"][key]
                 offset = m.get("volume", {}).get("subpath", "")
-                row = volume(target, definition["name"], offset, identifier(key),
-                             definition.get("driver") or "local", definition.get("driver_opts"))
+                row = volume(target, config["volumes"][key]["name"], offset, identifier(key))
         elif kind == "bind":
             options = m.get("bind")
             create = options is not None and options.get("create_host_path", True)
             row = bind(target, m["source"], create)
         elif kind == "tmpfs":
-            row = Mount(target, "tmpfs", "fresh")
+            row = tmpfs(target)
         else:
-            raise Unknown("unsupported planned mount")
+            raise Unknown(f"cannot check a mount of type {kind} at {m['target']}")
         rows.append(row)
     for item in service.get("tmpfs", []):
-        rows.append(Mount(parts(item.split(":", 1)[0]), "tmpfs", "fresh"))
+        rows.append(tmpfs(parts(item.split(":", 1)[0])))
     entries = table(rows)
     volumes = image.get("Volumes") or {}
     require(isinstance(volumes, dict), "invalid image volume list")

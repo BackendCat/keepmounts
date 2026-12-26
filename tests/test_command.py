@@ -11,7 +11,7 @@ PROGRAM = Path(os.environ.get("TEST_KEEPMOUNTS", Path(__file__).resolve().parent
 
 # Record only an up invocation. Replies are synthetic, including the old project.
 DOCKER = """#!/usr/bin/python3 -I
-import json, sys
+import json, os, signal, sys
 from pathlib import Path
 args = sys.argv[1:]
 if args == ["compose", "version", "--short"]:
@@ -19,14 +19,18 @@ if args == ["compose", "version", "--short"]:
 elif "config" in args:
     project = args[args.index("-p")+1]
     print(json.dumps({"name": project, "services": {"web": {"image": "test:v1"}}}))
+elif args[:2] == ["container", "ls"]:
+    if "label=com.docker.compose.project=old" in args:
+        print("old-web-1")
 elif args[:2] == ["container", "inspect"]:
-    print(json.dumps([{"Name": "/old-web-1", "State": {"Running": True},
-        "Config": {"Labels": {"com.docker.compose.service": "web", "com.docker.compose.project": "old"}},
+    print(json.dumps([{"Name": "/old-web-1", "Id": "f00", "State": {"Running": True},
+        "Config": {"Image": "test:v1", "Labels": {"com.docker.compose.service": "web", "com.docker.compose.project": "old"}},
         "Mounts": [], "HostConfig": {}}]))
 elif args[:2] == ["image", "inspect"]:
     print('[{"Config": {}}]')
 elif "up" in args:
     Path("executed").write_text(json.dumps(args))
+    Path("process").write_text(f"{os.getpid()} {signal.getsignal(signal.SIGPIPE)!r}")
     sys.exit(37)
 else:
     sys.exit(1)
@@ -45,8 +49,10 @@ class Command(unittest.TestCase):
             changed = ["--from", "web=old-web-1", "docker", "compose", "-p", "new", *tail]
 
             def run(*args):
-                return subprocess.run([PROGRAM, *args], cwd=tmp, env=env,
-                                      capture_output=True, text=True, timeout=15)
+                with subprocess.Popen([PROGRAM, *args], cwd=tmp, env=env, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                    out, errors = process.communicate(timeout=15)
+                return subprocess.CompletedProcess(process.pid, process.returncode, out, errors)
 
             stopped = run(*changed)
             self.assertEqual(stopped.returncode, 78, stopped.stderr)
@@ -58,9 +64,13 @@ class Command(unittest.TestCase):
             retried = run(*repair[1:])
             self.assertEqual((retried.returncode, retried.stderr, retried.stdout), (37, "", ""))
             self.assertEqual(json.loads(executed.read_text()), repair[2:])
+            # Docker has taken the place of keepmounts, so signals and a closed pipe reach it as without keepmounts.
+            pid, pipe = Path(tmp, "process").read_text().split(" ", 1)
+            self.assertEqual(int(pid), retried.args)
+            self.assertIn("SIG_DFL", pipe)
             forced = run("--override", *changed)
             self.assertEqual(forced.returncode, 37)
-            self.assertIn("Project changed", forced.stderr)
+            self.assertIn("is from the project old", forced.stderr)
             self.assertEqual(json.loads(executed.read_text()), changed[3:])
 
 

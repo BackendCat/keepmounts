@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -10,8 +11,8 @@ import unittest
 PROGRAM = Path(os.environ.get("TEST_KEEPMOUNTS", Path(__file__).resolve().parents[1] / "keepmounts"))
 
 # Record only an up invocation. Replies are synthetic, including the old project.
-DOCKER = """#!/usr/bin/python3 -I
-import json, os, signal, sys
+DOCKER = """
+import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 if args == ["compose", "version", "--short"]:
@@ -30,10 +31,15 @@ elif args[:2] == ["image", "inspect"]:
     print('[{"Config": {}}]')
 elif "up" in args:
     Path("executed").write_text(json.dumps(args))
-    Path("process").write_text(f"{os.getpid()} {signal.getsignal(signal.SIGPIPE)!r}")
+    Path("process").write_text(f"{os.getpid()} {os.environ['IGNORED']}")
     sys.exit(37)
 else:
     sys.exit(1)
+"""
+
+# Python ignores a closed pipe as soon as it starts, so the shell notes what it was given.
+SHELL = """#!/bin/sh
+IGNORED=$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status) exec python3 -I "$0.py" "$@"
 """
 
 
@@ -41,7 +47,8 @@ class Command(unittest.TestCase):
     def test_repair_and_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             docker = Path(tmp, "docker")
-            docker.write_text(DOCKER)
+            docker.write_text(SHELL)
+            Path(tmp, "docker.py").write_text(DOCKER)
             docker.chmod(0o755)
             executed = Path(tmp, "executed")
             env = dict(os.environ, PATH=tmp + ":/usr/bin:/bin")
@@ -65,9 +72,9 @@ class Command(unittest.TestCase):
             self.assertEqual((retried.returncode, retried.stderr, retried.stdout), (37, "", ""))
             self.assertEqual(json.loads(executed.read_text()), repair[2:])
             # Docker has taken the place of keepmounts, so signals and a closed pipe reach it as without keepmounts.
-            pid, pipe = Path(tmp, "process").read_text().split(" ", 1)
+            pid, ignored = Path(tmp, "process").read_text().split()
             self.assertEqual(int(pid), retried.args)
-            self.assertIn("SIG_DFL", pipe)
+            self.assertFalse(int(ignored, 16) & 1 << signal.SIGPIPE - 1)
             forced = run("--override", *changed)
             self.assertEqual(forced.returncode, 37)
             self.assertIn("is from the project old", forced.stderr)

@@ -111,3 +111,5 @@ The proof does not cover the part in Python, which reads the answers of Docker a
 ## License
 
 [MIT](LICENSE).
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.

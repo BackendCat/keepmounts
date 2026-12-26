@@ -14,7 +14,7 @@ RANDOM = random.Random(2612)
 
 
 def docker(*args, required=True):
-    call = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=24)
+    call = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=90)
     if required and call.returncode:
         raise RuntimeError((args, call.stderr))
     return call
@@ -63,7 +63,7 @@ def execute(action, index, plan):
         docker("container", "rm", name)
 
 
-def main(count):
+def main(count, start=0):
     for action in ("write", "read", "seed"):
         vacant("container", PREFIX + action)
     for volume in VOLUMES:
@@ -76,7 +76,9 @@ def main(count):
             docker("volume", "create", volume)
             created.append(volume)
             execute("seed", 0, {"/d": ("volume", volume, "")})
-        for index in range(count):
+        for _ in range(start):
+            plans()
+        for index in range(start, count):
             if shutil.disk_usage(".").free < 5 * 1024**3:
                 raise RuntimeError("scratch space low")
             old, new = plans()
@@ -91,4 +93,4 @@ def main(count):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]))
+    main(*map(int, sys.argv[1:]))

@@ -1,7 +1,7 @@
 # keepmounts
 
-A renamed project folder, or a move from PostgreSQL 17 to 18, can start a database empty. keepmounts stops such a `docker compose up`.<br>
-It compares the storage of your existing containers with what Compose would mount next, and stops before starting Compose if it finds a change.
+Renaming a project or upgrading PostgreSQL can start an empty database.<br>
+keepmounts checks storage against the existing containers and stops `docker compose up` if it finds a change.
 
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
@@ -11,7 +11,7 @@ Use Docker CLI, Compose 2.17+ and Python 3.10+. On a Mac, host bind mounts stop 
 
 ## Example
 
-Rename `blog` to `notes` and Compose can start an empty database under the new project name. This example assumes an installed copy and an existing project. For the same output without Docker, try the [demo](#install).
+Rename `blog` to `notes` and Compose looks for a new volume. Try the [demo](#install) without Docker.
 
 <!-- output of the next script -->
 ```text
@@ -64,15 +64,13 @@ done
 exit "$failed"
 ```
 
-A refusal gives 78 and leaves that project alone. The loop tries the remaining projects and returns 1 if any step failed.
+A refusal gives 78 and leaves that project alone. The loop tries the rest and exits 1 on any failure.
 
-- `keepmounts --check docker compose up -d` only looks. It never starts anything.
-- `keepmounts --override docker compose up -d` accepts service warnings, including pull warnings. Argument errors still stop it. Use only by hand.
-- First starts can list new non-external named volumes and missing bind paths. Anonymous volumes can go unlisted.
+- `--check` checks without starting services.
+- `--override` accepts service warnings, including pull warnings. Use only by hand.
+- [First starts](docs/usage.md#first-start) can warn about missing paths, new named volumes and misplaced Postgres data without stopping.
 
-Before you load data into a new Postgres, run `docker compose pull` and `keepmounts --check docker compose up`. A note tells you if the database would not be on your volume, for example with PostgreSQL 18 and a volume at the path of 17. It does not stop the start. [Where the images keep their data](docs/usage.md#first-start).
-
-## Across a Compose down
+## Before and after `docker compose down`
 
 For routine updates, skip `down`. It removes the containers that record the mounts.
 If removal is necessary, use the [deploy hook](docs/usage.md#before-down) in the
@@ -80,49 +78,39 @@ If removal is necessary, use the [deploy hook](docs/usage.md#before-down) in the
 
 - Before removal, `keepmounts --save before.json docker compose -p blog` writes a new private file. Stop on failure.
 - Afterwards, `keepmounts --saved before.json docker compose -p blog up -d` checks the plan without starting it. A change or uncertainty gives 78.
+- No record? `keepmounts --volumes --project blog` lists [clues](docs/usage.md#down-already-ran-and-there-is-no-record) and returns 78. Even one match cannot identify the old attachment. Do not attach it on a guess.
 
 Check the recorded date. Names and creation times can recur. Keep data backups.
 
-## What it finds
-
-- The project, a service or a volume has another name. This includes a renamed folder with a service that uses `build:` without `image:`.
-- A folder is missing, for example because a disk is not mounted, and Docker would make an empty one.
-- A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
-- A new mount hides a part of the old data.
-- A config or secret file would hide data in a volume or block its mount.
-- Removing an orphan container would leave a volume that the project no longer names.
-- An updated image declares its first `VOLUME` over files that may be in the old container.
-
 ## Guarantees
 
-The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. Given the two mount lists and the folders to check, the proved comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
+In a proved build the comparison accepts exactly when each checked folder and every path below it have the same storage in both mount lists.
+Rattle is a Rust-like research language whose compiler checks proofs.
 
-Reading Docker replies, saving and replaying records are [tested](docs/guarantees.md) separately. Tests cover 36 everyday changes and 200 random ones. Stand-ins reproduce 34 image updates. Three of 68 configurations stop, two for PostgreSQL 18 and one for Uptime Kuma 2.
+The proof assumes the [specification](specs/Lib.antt). The proof would still pass if the Docker reader missed a mount.
+Reading Docker replies, selecting paths and handling records are [tested separately](docs/guarantees.md). Tests cover 36 everyday changes, 200 random updates and 34 image updates with stand-ins.
 
 ## Limits
 
-- On one Linux builder a preview of 100 services with one volume each took 0.86 seconds and 25 MiB. A local script replayed the Docker replies. A live server can take longer.
-- It compares places, not contents. It cannot tell whether a database can read its old files.
-- It knows the `VOLUME` lines of an image and `PGDATA`. If an application moves its data in another way, it does not notice.
-- For host bind mounts on Linux, run it as root, or it cannot see that a folder was replaced by another one with the same name, or that a disk is missing below an empty mount point.
-- It checks only `up`. A file or an image can still change in the second between the check and the start.
-- `--build` and `--yes` are refused. The latter can delete volumes.
-- With an existing container, `--pull always` or over 255 mounts including image volumes stops the check.
-- It cannot follow `volumes_from`. Host folders on a remote Docker cannot be checked.
-- Podman is not supported. Docker Desktop and rootless Docker are not tested.
+- A preview of 100 services with one volume each took 0.86 seconds and 25 MiB on one Linux builder with recorded Docker replies. A live server can take longer.
+- The check compares locations. Verify backups and database compatibility separately. Application moves outside `VOLUME` and `PGDATA` can go unnoticed.
+- Linux bind checks need root to detect a disk or folder replaced under a running container. Remote host folders cannot be checked.
+- Files and images can change after checking. `--build` and `--yes` are refused. With an existing container, so are `--pull always` and over 255 mounts.
+- `volumes_from` and Podman are unsupported. Docker Desktop and rootless Docker are untested.
+- Unproved builds lack the compiler proof. Memory can run out.
 
 ## Compared to
 
-- **Backups** bring data back, also after a mistake that no check sees.
-- **[compose-check](https://github.com/motsell/compose-check)** compares two Compose configurations. It needs no Docker, and looks at more than storage, such as images and startup order. Take it to plan a move to another server. It does not look at running containers.
-- **`docker compose --dry-run up -d`** is part of Compose and shows which containers would be replaced. It does not say what happens to their data.
-- Top-level `name: blog` survives folder renames unless `COMPOSE_PROJECT_NAME` or `-p` overrides it.
+- Top-level `name: blog` survives a folder rename unless `COMPOSE_PROJECT_NAME` or `-p` overrides it.
+- [compose-check](https://github.com/motsell/compose-check) compares two configurations offline, including images and startup order.
+- [docker-compose-doctor](https://github.com/rhirwa/docker-compose-doctor) suggests former project names from surviving volumes.
+- `docker compose --dry-run up -d` previews replacements. It skips storage comparisons.
 
 ## Documentation
 
-- [Command guide](docs/usage.md): each option, and what to do after a stop
-- [Guarantees](docs/guarantees.md): what is proved, and what is only tested
-- [Contributing](CONTRIBUTING.md): how to build it and repeat the tests
+- The [command guide](docs/usage.md) covers [what it finds](docs/usage.md#what-it-finds), each option and what to do after a stop.
+- [Guarantees](docs/guarantees.md) lists proofs, tests and assumptions.
+- [Contributing](CONTRIBUTING.md) explains how to build and repeat the tests.
 
 ## License
 

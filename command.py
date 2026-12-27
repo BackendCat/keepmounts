@@ -111,7 +111,8 @@ def assignments(values):
 def settings(argv, description):
     parser = argparse.ArgumentParser(prog="keepmounts", description=description, allow_abbrev=False,
                                      usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]\n"
-                                           "       %(prog)s --save FILE docker compose [options]")
+                                           "       %(prog)s --save FILE docker compose [options]\n"
+                                           "       %(prog)s --volumes [--sizes] (--project PROJECT | NAME...)")
     version = VERSION
     if portable_digest() is not None:
         version += " Unproved means this build lacks Rattle's compiler proof."
@@ -123,6 +124,9 @@ def settings(argv, description):
                       help="check only, as if docker compose down had run before")
     mode.add_argument("--saved", metavar="FILE", help="check up against a saved project after down, never start it")
     mode.add_argument("--save", metavar="FILE", help="save project mounts before down, without running Compose up or down")
+    mode.add_argument("--volumes", action="store_true", help="show volume clues only, always exit 78")
+    parser.add_argument("--project", help="with --volumes, list volumes labelled for this project")
+    parser.add_argument("--sizes", action="store_true", help="with --volumes, ask Docker for daemon-wide disk usage")
     mode.add_argument("--demo", action="store_true", help="show a stop, without Docker")
     parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
                         help="compare with this container")
@@ -132,6 +136,14 @@ def settings(argv, description):
     opts = parser.parse_args(argv)
     opts.old = assignments(opts.old)
     opts.root = assignments(opts.root)
+    if opts.volumes:
+        require(not (opts.root or opts.old) and (bool(opts.command) != (opts.project is not None)),
+                "use --volumes with volume names or --project PROJECT")
+        if opts.project is not None:
+            identifier(opts.project)
+        opts.command = [identifier(name) for name in opts.command]
+        return opts
+    require(opts.project is None and not opts.sizes, "use --project and --sizes only with --volumes")
     if opts.demo:
         require(not (opts.command or opts.old or opts.root), "use --demo alone")
         return opts

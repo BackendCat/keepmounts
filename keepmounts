@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the storage of the containers that exist with what docker compose up would use, then run it."""
+"""Check storage before Compose up. Saving, checking a record and listing volume clues never start services."""
 import json
 import os
 import re
@@ -725,8 +725,61 @@ def demo(opts):
     print(STOPPED)
 
 
+def volume_sizes(names):
+    # Docker computes usage across the daemon. Filter what the CLI prints, and
+    # use the rounded size only as a clue. Names have passed identifier().
+    wanted = " ".join(json.dumps(name) for name in names)
+    template = "{{range .Volumes}}{{if eq .Name " + wanted + "}}{{println .Name .Size}}{{end}}{{end}}"
+    sizes = {}
+    try:
+        raw = run("docker", "system", "df", "-v", "--format", template)
+        for line in raw.decode().splitlines():
+            name, _, size = line.partition(" ")
+            if name in names and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?[kMGTPE]?B", size):
+                sizes[name] = size
+    except (Unknown, UnicodeError, OSError, subprocess.TimeoutExpired):
+        print("Docker disk usage is unavailable.", file=sys.stderr)
+    return sizes
+
+
+def volume_clues(opts):
+    print("Cannot tell which volume a removed container used. Do not attach a volume on this evidence.\n"
+          "Labels, names, creation times and sizes do not identify a service or mount path.", file=sys.stderr)
+    if opts.project:
+        raw = run("docker", "volume", "ls", "-q", "--filter", f"label={LABEL}project={opts.project}")
+        names = sorted({identifier(name) for name in raw.decode().split()})
+        print("Only volumes with this project label are listed. Others may have no label.", file=sys.stderr)
+    else:
+        names = sorted(set(opts.command))
+    if not names:
+        print("No volumes found with this label.", file=sys.stderr)
+        return
+    sizes = volume_sizes(names) if opts.sizes else {}
+
+    def show(value):
+        return json.dumps(value) if isinstance(value, str) and value else "unknown"
+
+    for name in names:
+        try:
+            item, = inspect("volume", name)
+            require(item["Name"] == name, "unexpected volume name")
+            labels = item.get("Labels") or {}
+            if opts.project:
+                require(labels.get(LABEL + "project") == opts.project, "project label changed")
+            used = (item.get("UsageData") or {}).get("Size")
+            size = f"{used} bytes" if type(used) is int and used >= 0 else sizes.get(name, "unknown")
+            print(f"{name}  project={show(labels.get(LABEL + 'project'))}  "
+                  f"volume key={show(labels.get(LABEL + 'volume'))}  "
+                  f"created={show(item.get('CreatedAt'))}  size={size}", file=sys.stderr)
+        except MALFORMED:
+            print(f"{name}  cannot read volume metadata", file=sys.stderr)
+
+
 def main(argv):
     opts = settings(argv, __doc__)
+    if opts.volumes:
+        volume_clues(opts)
+        return STOP
     if opts.demo:
         demo(opts)
         sys.stdout.close()  # Report a failed flush here, before interpreter shutdown.

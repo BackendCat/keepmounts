@@ -42,6 +42,7 @@ A program that stops everything would keep most of these promises. So the page a
 | After a stop every container is the same as before | tests | `tests/deploy.py` replace, `tests/everyday.py` expect |
 | The suggested rescue command refuses to overwrite an existing `saved.tar` | tests | `test_rescue_protects_an_existing_copy` |
 | After removal a saved named volume can pass. A new anonymous volume, a missing service, a changed creation time or a replaced bind directory stops the check | tests | `tests/test_record.py` |
+| Volume clues return 78 even for one project label match. Disk usage is opt-in. Zero and unknown sizes differ | tests | `tests/test_record.py` |
 | Saving includes stopped replicas, omits unrelated environment values and refuses an existing file or a changed container list | tests | `tests/test_record.py` |
 | The preview leaves Compose files alone | inspection of the Python code | `preview` in `keepmounts` |
 | `--yes` is refused, since Compose would delete a changed volume without a question | tests | `tests/everyday.py` volume_options |

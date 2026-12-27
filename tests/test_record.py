@@ -54,6 +54,13 @@ class Record(unittest.TestCase):
             return self.engine
         if args[1:3] == ("context", "inspect"):
             return b"unix:///var/run/docker.sock"
+        if args[1:3] == ("volume", "ls"):
+            self.assertEqual(args[3:], ("-q", "--filter", "label=" + LABEL + "project=blog"))
+            return b"blog_disk" if self.volumes else b""
+        if args[1:3] == ("system", "df"):
+            self.assertEqual(args[3:5], ("-v", "--format"))
+            self.assertIn('eq .Name "blog_disk"', args[5])
+            return b"other 44MB\nblog_disk 2.048kB\nzero -1B\n"
         if args[1:3] == ("container", "ls"):
             self.assertIn("label=" + LABEL + "project=blog", args)
             self.assertIn("label=" + LABEL + "oneoff=False", args)
@@ -241,3 +248,42 @@ class Record(unittest.TestCase):
         os.mkfifo(self.path)
         with self.assertRaisesRegex(Unknown, "regular file"):
             main(self.replay)
+
+    def test_one_label_match_still_cannot_identify_the_volume(self):
+        item = self.volumes["blog_disk"]
+        item["Labels"] = {LABEL + "project": "blog", LABEL + "volume": "disk", "noise": "omit"}
+        args = ["--volumes", "--project", "blog"]
+        text = self.invoke(args, 78)
+        for phrase in ("Cannot tell", "Do not attach", 'project="blog"', 'volume key="disk"',
+                       'created="2026-10-02T11:12:13Z"', "size=unknown"):
+            self.assertIn(phrase, text)
+        for phrase in ("omit", "external:", "docker run", "likely"):
+            self.assertNotIn(phrase, text)
+        self.assertTrue(all(call[1] == "volume" for call in self.calls))
+        self.volumes.clear()
+        self.assertIn("No volumes found", self.invoke(args, 78))
+
+    def test_volume_clues_treat_missing_and_zero_size_differently(self):
+        self.volumes.update({"zero": {"Name": "zero", "UsageData": {"Size": 0}},
+                             "unknown": {"Name": "unknown", "UsageData": {"Size": -1},
+                                         "Labels": {LABEL + "volume": "disk\nfake"}}})
+        text = self.invoke(["--volumes", "zero", "unknown", "missing"], 78)
+        self.assertIn("missing  cannot read", text)
+        self.assertIn("size=0 bytes", text)
+        self.assertIn("size=unknown", text)
+        self.assertIn('volume key="disk\\nfake"', text)
+        self.assertNotIn("\nfake", text)
+        self.assertTrue(all(call[1:3] == ("volume", "inspect") for call in self.calls))
+
+    def test_disk_usage_is_opt_in_and_cannot_identify_a_volume(self):
+        self.volumes["zero"] = {"Name": "zero"}
+        args = ["--volumes", "--sizes", "zero", "blog_disk"]
+        text = self.invoke(args, 78)
+        self.assertIn("Cannot tell", text)
+        self.assertIn("size=2.048kB", text)
+        self.assertIn("size=unknown", text)
+        self.assertNotIn("44MB", text)
+        for bad in (["--volumes"], ["--volumes", "--project", "blog", "disk"],
+                    ["--volumes", "--sizes", "bad{{name}}"], ["--sizes", *COMPOSE, "up"]):
+            with self.assertRaises(Unknown):
+                main(bad)

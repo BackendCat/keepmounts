@@ -26,6 +26,8 @@ Leave the old containers in place for comparison. Have the scheduler report any 
 | `--override` | Accepts service warnings only. On macOS even this option stops at a current or planned bind mount, including a config or secret mounted from a file |
 | `--save FILE docker compose [PROJECT OPTIONS]` | Save the service containers of this project to a new file. Omit `up` and `down` |
 | `--saved FILE` | Check a planned up against saved mounts after removal. Never start it |
+| `--volumes NAME...` or `--volumes --project PROJECT` | List clues about surviving volumes. Always returns 78 |
+| `--volumes --sizes ...` | Also ask Docker for disk usage across the daemon |
 | `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
 | `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
 | `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
@@ -89,12 +91,49 @@ symlinks). SHA-256 detects accidental edits. Anyone can make a new record
 with a valid checksum. The check uses the local Docker CLI and Compose.
 A record alone cannot establish which volumes still exist.
 
+## Down already ran and there is no record
+
+Do not start the database or attach a volume on a guess. Keep all copies.
+Use the old project name if you know it. For an anonymous or external volume,
+pass its exact Engine name from `docker volume ls`.
+
+```bash
+keepmounts --volumes --project blog
+keepmounts --volumes blog_db notes_db
+```
+
+Even one result gives 78 and this warning on standard error.
+
+```text
+Cannot tell which volume a removed container used. Do not attach a volume on this evidence.
+Labels, names, creation times and sizes do not identify a service or mount path.
+```
+
+- The project and volume key are Compose labels. A key can be shared
+  by several services at different paths. External and anonymous volumes
+  can lack both labels and then a project search misses them.
+- An Engine name can differ from the key. A long random name says nothing
+  about the application. Names can be reused.
+- Creation time says when the volume was created. It says nothing about the
+  last write or the last attachment.
+- Docker normally omits size from inspection. For a server you can afford
+  to scan, `keepmounts --volumes --sizes blog_db notes_db` requests
+  [disk usage](https://docs.docker.com/reference/cli/docker/system/df/)
+  across the daemon and shows Docker's rounded sizes for those names.
+  Missing or unsupported sizes stay unknown. Size can change during inspection.
+  An empty database can already contain many files.
+
+keepmounts never mounts a volume or opens its files. No result is ranked.
+Look for old container inspections or deployment records that link the name,
+service and destination. Verify the contents independently against a backup.
+If evidence is missing, the former attachment remains unknown.
+
 ## Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | Record saved or check passed. A live check can print first-start notes |
-| 78 | Change, uncertainty or error. The reason is on standard error. No up was started |
+| 78 | Change, uncertainty or error, including every volume clue report. The reason is on standard error. No up was started |
 | 2 | Unknown flag or missing argument. Invalid `SERVICE=VALUE` assignments give 78 |
 | any other | From Compose |
 
@@ -151,6 +190,16 @@ Leave the old container as it is. It still knows where the data is.
 **"is not in the Compose file any more"** Stopping the old container prevents simultaneous writes but leaves this warning. Save all orphan data before using `--remove-orphans`.
 
 If the change is what you want, run the same command once with `--override`.
+
+## What it finds
+
+- The project, a service or a volume has another name. This includes a renamed folder with a service that uses `build:` without `image:`.
+- A folder is missing, for example because a disk is not mounted, and Docker would make an empty one.
+- A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
+- A new mount hides a part of the old data.
+- A config or secret file would hide data in a volume or block its mount.
+- Removing an orphan container would leave a volume that the project no longer names.
+- An updated image declares its first `VOLUME` over files that may be in the old container.
 
 ## What it compares
 

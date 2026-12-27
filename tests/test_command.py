@@ -7,6 +7,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 
 PROGRAM = Path(os.environ.get("TEST_KEEPMOUNTS", Path(__file__).resolve().parents[1] / "keepmounts"))
@@ -60,7 +61,7 @@ class Command(unittest.TestCase):
                 with subprocess.Popen([PROGRAM, *args], cwd=tmp, env=env, text=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
                     out, errors = process.communicate(timeout=15)
-                return subprocess.CompletedProcess(process.pid, process.returncode, out, errors)
+                return SimpleNamespace(pid=process.pid, returncode=process.returncode, stdout=out, stderr=errors)
 
             stopped = run(*changed)
             self.assertEqual(stopped.returncode, 78, stopped.stderr)
@@ -74,7 +75,7 @@ class Command(unittest.TestCase):
             self.assertEqual(json.loads(executed.read_text()), repair[2:])
             # Docker has taken the place of keepmounts, so signals and a closed pipe reach it as without keepmounts.
             pid, ignored = Path(tmp, "process").read_text().split()
-            self.assertEqual(int(pid), retried.args)
+            self.assertEqual(int(pid), retried.pid)
             self.assertFalse(int(ignored, 16) & 1 << signal.SIGPIPE - 1)
             forced = run("--override", *changed)
             self.assertEqual(forced.returncode, 37)

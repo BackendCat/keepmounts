@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from judge import vacant
+from judge import docker, vacant
 
 IMAGE = "night-mounts-live:v1"
 KEY = "night-mounts-db"
@@ -19,13 +19,6 @@ CASES = []
 def case(function):
     CASES.append(function)
     return function
-
-
-def docker(*words, required=True):
-    call = subprocess.run(["docker", *words], capture_output=True, text=True, timeout=90)
-    if required and call.returncode:
-        raise RuntimeError((words, call.stderr))
-    return call.stdout.strip()
 
 
 class Project:
@@ -40,7 +33,7 @@ class Project:
 
     def write(self, *mounts, file="compose.yaml", volumes=None, services=None, top=None, **more):
         # Compose reads JSON as YAML.
-        service = dict(image=IMAGE, network_mode="none", volumes=list(mounts), stop_grace_period="1s", **more)
+        service = self.service(*mounts, **more)
         body = dict(services=services or {KEY: service}, volumes=volumes or {}, **(top or {}))
         Path(self.home, file).write_text(json.dumps(body))
 
@@ -55,10 +48,10 @@ class Project:
 
     def ids(self):
         found = [i for name in self.names
-                 for i in docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + name).split()]
+                 for i in docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + name).stdout.split()]
         # Volumes without a name carry no label of the project. Whoever forgets their names can't remove them.
         for one in found:
-            for mount in json.loads(docker("inspect", one))[0]["Mounts"]:
+            for mount in json.loads(docker("inspect", one).stdout)[0]["Mounts"]:
                 if mount["Type"] == "volume":
                     self.volumes.add(mount["Name"])
         return found
@@ -69,7 +62,7 @@ class Project:
         self.ids()
 
     def marker(self, action, key=KEY, number=1):
-        return docker("exec", f"{self.names[-1]}-{key}-{number}", "/marker", action, "one")
+        return docker("exec", f"{self.names[-1]}-{key}-{number}", "/marker", action, "one").stdout.strip()
 
     def expect(self, status, *words, say="", flags=None, options=(), verb="up", env=None):
         """The preview answers, and the real command starts or leaves all as it is."""
@@ -91,7 +84,7 @@ class Project:
         for one in self.ids():
             docker("rm", "-fv", one)
         for name in self.names:
-            for volume in docker("volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + name).split():
+            for volume in docker("volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + name).stdout.split():
                 self.volumes.add(volume)
         for volume in self.volumes:
             docker("volume", "rm", volume, required=False)

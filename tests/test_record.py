@@ -301,7 +301,8 @@ class Record(unittest.TestCase):
                 self.config["configs"] = {"app": config}
                 self.assertIn("/d", self.invoke(self.replay, 78))
             self.config["configs"] = {"app": {"file": host}}
-            self.invoke(self.replay)
+            # The only bind still supplies that file. There is no data root left to check.
+            self.assertIn("No saved data paths", self.invoke(self.replay, 78))
             self.config["services"]["db"]["configs"][0]["target"] = "/d/child"
             self.config["services"]["db"]["volumes"] = [{"type": "bind", "source": host, "target": "/d"}]
             self.config["configs"] = {"app": {"file": "/another/file"}}
@@ -322,3 +323,29 @@ class Record(unittest.TestCase):
             main(self.save)
         self.assertTrue(self.path.exists())
         self.assertIn("Cannot tell", self.invoke(["--saved", str(self.path), *COMPOSE, "up"], 78))
+
+    def test_no_data_paths_is_not_a_successful_comparison(self):
+        self.db["Mounts"] = []
+        self.db["Config"].update(Env=[], Volumes=None)
+        self.image.clear()
+        self.config["services"]["db"]["volumes"].clear()
+        self.before_down()
+        text = self.invoke(self.replay, 78)
+        self.assertIn("No saved data paths", text)
+        self.assertNotIn("Checked paths agree", text)
+
+    def test_mixed_project_names_the_container_with_no_data_path(self):
+        web = deepcopy(self.db)
+        web.update(Name="/blog-web-1", Id="b" * 64, Mounts=[])
+        web["Config"].update(Volumes=None, Env=[])
+        web["Config"]["Labels"][LABEL + "service"] = "web"
+        self.members.append(web)
+        self.config["services"]["web"] = {"image": "db:v1", "environment": {"PGDATA": ""}}
+        self.before_down()
+        self.assertIn("blog-web-1", self.invoke(self.replay))
+
+    def test_truncated_record_points_to_the_file(self):
+        self.before_down()
+        self.path.write_bytes(self.path.read_bytes()[:80])
+        with self.assertRaisesRegex(Unknown, "invalid or duplicate JSON in the mount record"):
+            main(self.replay)

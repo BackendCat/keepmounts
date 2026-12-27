@@ -529,6 +529,10 @@ def compare_one(config, key, service, image, current, opts):
             issues.extend(image_changes(current["Config"], image, old, new, bool(opts.saved)))
 
     if opts.saved:
+        if requests:
+            opts.compared = True
+        else:
+            print(f"{key}: No saved data paths to compare for {container}.", file=sys.stderr)
         for issue in issues:
             yield f"Saved container {container}. {issue}"
         return
@@ -683,6 +687,7 @@ def preview(opts):
     if opts.saved:
         data = read_record(opts.saved)
         opts.history = saved_project(data)
+        opts.compared = False
         warnings.extend(check_evidence(data))
         if data["project"] != config["name"]:
             warnings.append(f"Saved project {data['project']} differs from planned project {identifier(config['name'])}.")
@@ -806,6 +811,8 @@ def main(argv):
             raise Unknown(f"Cannot check the saved project. {error}") from None
         except MALFORMED:
             raise Unknown("Cannot read the mount record or Docker reply.") from None
+        if not warnings and not opts.compared:
+            warnings.append("Cannot tell where the application wrote its data. No paths were compared.")
         if not warnings:
             print("Checked paths agree with the record. Verify its date and your backups before starting.", file=sys.stderr)
         for warning in warnings:

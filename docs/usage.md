@@ -89,7 +89,9 @@ stops the check. Include all saved profiles. `--root` narrows the comparison
 as usual. A saved check still checks the identity of all recorded mounts.
 Do not combine it with `--from` or `--override`.
 
-A zero status means the checked paths agree. Check the date and project yourself.
+A zero status means the checked paths agree. Each container without a data
+path gets a note. If there are no data paths to compare in the whole project,
+the check returns 78. Check the date and project yourself.
 A newer deployment can have used other storage. Verify your backups and make
 sure no writer is using the old volume before starting anything. A changed
 server, missing volume, missing creation time, changed driver or creation time,

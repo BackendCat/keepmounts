@@ -340,9 +340,9 @@ def planned_rows(config, service, image, inherited):
     return list(entries.values())
 
 
-def read_json(raw):
+def read_json(raw, problem="invalid or duplicate Docker JSON, check docker compose config"):
     call = checker("metadata", raw if isinstance(raw, bytes) else raw.encode())
-    require(call.returncode == 0, "invalid or duplicate Docker JSON, check docker compose config")
+    require(call.returncode == 0, problem)
     return json.loads(call.stdout)
 
 
@@ -394,7 +394,7 @@ def read_record(path):
         info = os.fstat(fd)
         require(S_ISREG(info.st_mode) and info.st_size <= MAX_INPUT, "expected a regular file up to 16 MiB")
         raw = src.read(MAX_INPUT + 1)
-    data = read_json(raw)
+    data = read_json(raw, "invalid or duplicate JSON in the mount record")
     require(isinstance(data, dict) and data.get("format") == "keepmounts/1", "unknown mount record format")
     data.pop("sha256", None)
     require(raw == record_bytes(data), "incomplete or changed mount record")

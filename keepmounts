@@ -371,7 +371,7 @@ def earlier_names(config, key, image, command):
         yield from (c for c in leftover if label(c, "service") not in known)
 
 
-def first_start(config, key, service, command):
+def first_start(config, key, service):
     """Nothing to compare with. Say which storage will be new, since only a person knows if that is right."""
     fresh = []
     for item in service.get("volumes", []):
@@ -457,7 +457,7 @@ def check(config, key, service, opts):
             return
         found = found or list(earlier_names(config, key, name, opts.command))
     if not found:
-        first_start(config, key, service, opts.command)
+        first_start(config, key, service)
         if key not in opts.root:
             note = first_pgdata(config, service, name, opts.command)
             if note:

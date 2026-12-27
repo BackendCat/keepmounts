@@ -26,7 +26,7 @@ def require(condition, reason):
 
 def parts(path, absolute=True):
     require(isinstance(path, str) and path.startswith("/") == absolute, "expected a canonical path")
-    require(not any(not c.isprintable() for c in path), "control character in path")
+    require(path.isprintable(), "control character in path")
     if absolute:
         # Images may declare /data/, which Docker mounts at /data.
         path = "/" + re.sub("/+", "/", path).strip("/")

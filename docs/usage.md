@@ -4,6 +4,20 @@
 
 Run in the project folder as the Compose user. Even standalone `docker-compose` 2.17+ needs the Docker CLI for inspection.
 
+## Scheduled updates
+
+For one existing project, save this as `update.sh`. Schedule `sh update.sh /srv/blog` with the project's directory and the same user and environment as usual.
+
+```sh
+#!/bin/sh
+set -e
+cd "${1:?project directory}"
+docker compose pull --quiet
+exec keepmounts docker compose up -d --pull never
+```
+
+Leave the old containers in place for comparison. Have the scheduler report any failure. A refusal (78) or a missing keepmounts (127) skips `up`. Check the error before retrying.
+
 ## Options
 
 | Option | What it does |

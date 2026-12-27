@@ -45,7 +45,67 @@ IGNORED=$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status) exec python3 -I "$
 """
 
 
+# A private stand-in for the deploy script. Only down leaves a marker.
+HOOK = """#!/usr/bin/python3 -I
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+case = os.environ["CASE"]
+label = "com.docker.compose."
+if args == ["compose", "version", "--short"]:
+    print("5.8.0")
+elif "config" in args:
+    mount = {"type": "volume", "target": "/d"}
+    if case != "anonymous":
+        mount["source"] = "disk"
+    service = {"image": "db:v1", "volumes": [mount]}
+    print(json.dumps({"name": "blog", "services": {"db": service}, "volumes": {"disk": {"name": "blog_disk"}}}))
+elif args[0] == "info":
+    print("engine")
+elif args[:2] == ["container", "ls"]:
+    print("f00")
+elif args[:2] == ["container", "inspect"]:
+    labels = {label + "service": "db", label + "project": "blog", label + "oneoff": "False"}
+    mount = {"Type": "volume", "Destination": "/d", "Name": "blog_disk"}
+    print(json.dumps([{"Name": "/blog-db-1", "Id": "f00", "Config": {"Labels": labels},
+                       "Mounts": [mount], "HostConfig": {}}]))
+elif args[:2] == ["volume", "inspect"]:
+    date = None if case == "undated" else "2026-04-09T00:00:00Z"
+    print(json.dumps([{"Name": "blog_disk", "Driver": "local", "CreatedAt": date}]))
+elif args[:2] == ["image", "inspect"]:
+    print('[{"Config": {}}]')
+elif args == ["compose", "-p", "blog", "down"]:
+    Path("removed").touch()
+else:
+    sys.exit(1)
+"""
+
+
 class Command(unittest.TestCase):
+    def test_deploy_hook(self):
+        hook = """
+        run=$(mktemp -d "${records:?}/deploy.XXXXXXXX") &&
+          "$0" --save "$run/mounts.json" docker compose -p blog &&
+          "$0" --saved "$run/mounts.json" docker compose -p blog up --pull never -d &&
+          docker compose -p blog down
+        """
+        for case, status, message in (("named", 0, "Checked paths agree"), ("anonymous", 78, "new anonymous"),
+                                      ("undated", 78, "Missing creation time")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                docker = Path(tmp, "docker")
+                docker.write_text(HOOK)
+                docker.chmod(0o755)
+                records = Path(tmp, "mount records")
+                records.mkdir()
+                env = dict(os.environ, PATH=tmp + ":/usr/bin:/bin", CASE=case, records=str(records),
+                           DOCKER_HOST="unix://" + tmp + "/unused.sock", DOCKER_CONTEXT="")
+                result = subprocess.run(["bash", "-c", hook, PROGRAM], cwd=tmp, env=env, timeout=20,
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(len(list(records.glob("*/mounts.json"))), 1)
+                self.assertEqual(Path(tmp, "removed").exists(), status == 0)
+
     def test_repair_and_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             docker = Path(tmp, "docker")

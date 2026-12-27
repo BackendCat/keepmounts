@@ -60,6 +60,7 @@ def run(tool, archive, cleanup):
         up(live)
         docker("exec", db, "/marker", "write", "old")
         call(*save)
+        call(*check)  # The deploy hook checks the record before allowing removal.
         raw = Path("before.json").read_bytes()
         assert b"do-not-store" not in raw and volume.encode() in raw
         assert "already exists" in call(*save, status=78)
@@ -102,6 +103,7 @@ def run(tool, archive, cleanup):
         cleanup.callback(docker, "volume", "rm", anon)
         cleanup.callback(docker, "rm", "-fv", holder)
         call(tool, "--save", "anon.json", "docker", *compose)
+        assert "a new anonymous volume" in call(tool, "--saved", "anon.json", *check[3:], status=78)
     docker("volume", "inspect", anon)
     text = call(tool, "--saved", "anon.json", *check[3:], status=78)
     assert anon in text and "a new anonymous volume" in text and "external:" not in text

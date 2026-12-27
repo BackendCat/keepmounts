@@ -47,10 +47,15 @@ name, files and Docker server. Keep the printed record path with the deployment 
 ```bash
 run=$(mktemp -d "${records:?}/deploy.XXXXXXXX") &&
   keepmounts --save "$run/mounts.json" docker compose -p blog &&
+  keepmounts --saved "$run/mounts.json" docker compose -p blog up --pull never -d &&
   docker compose -p blog down
 ```
 
-Run the whole chain together. If the save fails, leave the containers in place.
+The second command records locations. The third reads the new file and checks
+what would happen after removal, while the containers are still available.
+An anonymous volume can be recorded successfully and still be left behind.
+Leave the containers in place on any failure. Check again against the actual
+new plan before starting it. Include all profiles and the intended options.
 A timer can miss a change just before removal. No lock prevents a second deploy
 between the commands. Serialize deployments and keep backups. A mount record
 contains no data files. It cannot undo `down -v`.

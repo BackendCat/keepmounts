@@ -41,6 +41,7 @@ A program that stops everything would keep most of these promises. So the page a
 | With `--check`, `--after-down` and `--demo` no container is started, stopped or changed | tests | `test_repair_and_retry`, `tests/everyday.py` expect |
 | After a stop every container is the same as before | tests | `tests/deploy.py` replace, `tests/everyday.py` expect |
 | The suggested rescue command refuses to overwrite an existing `saved.tar` | tests | `test_rescue_protects_an_existing_copy` |
+| The deploy hook reaches down only after saving and checking the record. An anonymous volume stops it before removal | tests with a Docker stand-in | `test_deploy_hook` |
 | In a real Compose project all six marker files survive the checked restart. A surviving anonymous volume is reported as a change | tests | `tests/after_down.py` |
 | After removal a saved named volume can pass. A new anonymous volume, a missing service, a changed creation time or a replaced bind directory stops the check | tests | `tests/test_record.py` |
 | Volume clues return 78 even for one project label match. Disk usage is opt-in. Zero and unknown sizes differ | tests | `tests/test_record.py` |

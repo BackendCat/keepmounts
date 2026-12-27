@@ -6,15 +6,16 @@ A release may have only the proved archive.
 
 | System | File |
 | --- | --- |
-| x86-64-v3 Linux (proved) | `keepmounts-0.2.4-linux-x86_64.tar.gz` |
-| Apple silicon | `keepmounts-0.2.4-macos-arm64-unproved.tar.gz` |
-| Intel Mac | `keepmounts-0.2.4-macos-x86_64-unproved.tar.gz` |
-| Linux ARM64 | `keepmounts-0.2.4-linux-arm64-unproved.tar.gz` |
-| Older x86-64 Linux | `keepmounts-0.2.4-linux-x86_64-old-unproved.tar.gz` |
+| x86-64-v3 Linux (proved) | `keepmounts-0.2.5-linux-x86_64.tar.gz` |
+| Apple silicon | `keepmounts-0.2.5-macos-arm64-unproved.tar.gz` |
+| Intel Mac | `keepmounts-0.2.5-macos-x86_64-unproved.tar.gz` |
+| Linux ARM64 | `keepmounts-0.2.5-linux-arm64-unproved.tar.gz` |
+| Older x86-64 Linux | `keepmounts-0.2.5-linux-x86_64-old-unproved.tar.gz` |
 
 ## Download and check
 
 Use Python 3.10 or later. Keep `locations` beside `keepmounts`.
+When updating, replace both files from the same archive.
 The demo needs no Docker.
 
 In an empty folder, sign in with [`gh auth login`](https://cli.github.com/).
@@ -24,14 +25,14 @@ or `x86_64` on Intel or under Rosetta. On Linux set `platform` to
 
 ```sh
 platform=macos-$(uname -m)
-name=keepmounts-0.2.4-$platform-unproved
+name=keepmounts-0.2.5-$platform-unproved
 file=$name.tar.gz
-url=https://github.com/BackendCat/keepmounts/releases/download/v0.2.4
+url=https://github.com/BackendCat/keepmounts/releases/download/v0.2.5
 curl -fLO "$url/$file" &&
   curl -fLO "$url/$file.sha256" &&
   shasum -a 256 -c "$file.sha256" &&
   gh attestation verify "$file" --repo BackendCat/keepmounts \
-    --source-ref refs/tags/v0.2.4 \
+    --source-ref refs/tags/v0.2.5 \
     --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml &&
   tar -xzf "$file" &&
   cd "./$name" &&
@@ -61,5 +62,6 @@ From the extracted folder run
 You see `could start EMPTY` and `name: "blog_db"`. The demo exits 0.
 For live use install Docker Compose 2.17 or later. A Mac and the
 Docker Desktop VM can see different paths. A current or planned bind
-mount stops the Mac check even with `--override`. Check host folders
+mount stops the Mac check even with `--override`. This includes configs
+and secrets mounted from a file. Check host folders
 on the Linux Docker host.

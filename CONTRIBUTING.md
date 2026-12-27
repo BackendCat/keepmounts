@@ -21,7 +21,8 @@ tools/release.sh
 
 The program in the checkout uses .cache/locations. A source-only
 KEEPMOUNTS_CORE override can select a built binary by absolute path.
-The release executable always uses its embedded binary.
+The proved Linux release uses its embedded binary. Optional archives
+use the adjacent `locations` after checking its SHA-256 digest.
 
 ## Repeat the tests with Docker
 

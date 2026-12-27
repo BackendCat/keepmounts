@@ -9,7 +9,7 @@ Run in the project folder as the Compose user. Even standalone `docker-compose` 
 | Option | What it does |
 |---|---|
 | `--check` | Only looks. It never starts anything |
-| `--override` | Accepts service warnings only |
+| `--override` | Accepts service warnings only. On macOS even this option stops at a current or planned bind mount, including a config or secret mounted from a file |
 | `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
 | `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
 | `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
@@ -95,4 +95,4 @@ These are not noticed:
 - a renamed project whose old containers are gone. First starts list new non-external named volumes and missing binds;
 - a replaced folder, or a missing disk below an empty mount point, unless you run it as root.
 
-It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. It writes no file. Its messages have the names of services, volumes and paths, so do not post them without a look.
+It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. The preview leaves Compose files alone. Its messages have the names of services, volumes and paths, so do not post them without a look.

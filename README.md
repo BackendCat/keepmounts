@@ -1,7 +1,7 @@
 # keepmounts
 
 A renamed project folder, or a move from PostgreSQL 17 to 18, can start a database empty. keepmounts stops such a `docker compose up`.<br>
-It compares the storage of your existing containers with what Compose would mount next, and starts Compose only if both are the same.
+It compares the storage of your existing containers with what Compose would mount next, and stops before starting Compose if it finds a change.
 
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
@@ -32,7 +32,7 @@ The proved build is for x86-64-v3 Linux.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 [Set `file`](docs/portable.md#download-and-check), run `gh auth login`, then
-`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.4 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/keepmounts --source-ref refs/tags/v0.2.5 --signer-workflow BackendCat/keepmounts/.github/workflows/unproved.yml`.
 
 ### Proved build
 
@@ -40,16 +40,16 @@ These lines download the program and print the example without Docker. A success
 
 <!-- script -->
 ```bash
-curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.4/keepmounts-0.2.4-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum --check --quiet keepmounts-0.2.4-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf keepmounts-0.2.4-linux-x86_64.tar.gz &&
-  ./keepmounts-0.2.4-linux-x86_64/keepmounts --demo
+curl -fsSLO "https://github.com/BackendCat/keepmounts/releases/download/v0.2.5/keepmounts-0.2.5-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum --check --quiet keepmounts-0.2.5-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf keepmounts-0.2.5-linux-x86_64.tar.gz &&
+  ./keepmounts-0.2.5-linux-x86_64/keepmounts --demo
 ```
 
 Then put it where your scripts find it:
 
 ```bash
-sudo install keepmounts-0.2.4-linux-x86_64/keepmounts /usr/local/bin/
+sudo install keepmounts-0.2.5-linux-x86_64/keepmounts /usr/local/bin/
 ```
 
 ## In an update script
@@ -81,11 +81,12 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 - A new image keeps its data elsewhere. The PostgreSQL 18 image does so, and Uptime Kuma 2 no longer declares its volume.
 - A new mount hides a part of the old data.
 - A config or secret file would hide data in a volume or block its mount.
-- An unnamed volume would be left behind.
+- Removing an orphan container would leave a volume that the project no longer names.
+- An updated image declares its first `VOLUME` over files that may be in the old container.
 
 ## Guarantees
 
-The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. In a build with proofs, the comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
+The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. Given the two mount lists and the folders to check, the proved comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
 
 The Python reader is [tested](docs/guarantees.md) separately. Tests cover 36 everyday changes and 200 random ones. Stand-ins reproduce 34 image updates. Three of 68 configurations stop, two for PostgreSQL 18 and one for Uptime Kuma 2.
 

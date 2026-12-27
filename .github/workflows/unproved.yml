@@ -16,7 +16,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable/reference@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - uses: BackendCat/rattle-prebuilt/portable/reference@49ac6684704a298838024cc96a9d66b189785c6e
         with:
           token: ${{ github.token }}
 
@@ -28,8 +28,11 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      answers: ${{ steps.record.outputs.answers }}
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - id: record
+        uses: BackendCat/rattle-prebuilt/portable@49ac6684704a298838024cc96a9d66b189785c6e
         with:
           app: keepmounts
 
@@ -52,13 +55,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - uses: BackendCat/rattle-prebuilt/portable@49ac6684704a298838024cc96a9d66b189785c6e
         with:
           app: keepmounts
           target: ${{ matrix.target }}
+          answers: ${{ needs.answers.outputs.answers }}
 
   attest-extras:
-    needs: native
+    needs: [native, answers]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -69,25 +73,27 @@ jobs:
       digest: ${{ steps.check.outputs.digest }}
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+        uses: BackendCat/rattle-prebuilt/portable/gate@49ac6684704a298838024cc96a9d66b189785c6e
         with:
           name: keepmounts
+          answers: ${{ needs.answers.outputs.answers }}
           token: ${{ github.token }}
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: "checked/*-unproved.tar.gz"
 
   attach-extras:
-    needs: attest-extras
+    needs: [attest-extras, answers]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+        uses: BackendCat/rattle-prebuilt/portable/gate@49ac6684704a298838024cc96a9d66b189785c6e
         with:
           name: keepmounts
+          answers: ${{ needs.answers.outputs.answers }}
           token: ${{ github.token }}
           draft: 'yes'
       - name: Attach only the signed bytes to the existing draft

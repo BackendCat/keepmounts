@@ -77,7 +77,7 @@ def take(words, options):
     return taken
 
 
-def parse_command(words):
+def parse_command(words, project_only=False):
     program = os.path.basename(words[0]) if words else ""
     if program == "docker" and words[1:2] == ["compose"]:
         command = Command(words, words[:2])
@@ -86,6 +86,9 @@ def parse_command(words):
         command = Command(words, words[:1])
     rest = words[len(command.compose):]
     command.flags = take(rest, COMPOSE)
+    if project_only:
+        require(not rest, "use --save with docker compose and project options only, without up or down")
+        return command
     require(rest and rest[0] == "up", "only up is checked. Run other Compose commands without keepmounts")
     command.tail = rest.copy()
     rest.pop(0)
@@ -107,7 +110,8 @@ def assignments(values):
 
 def settings(argv, description):
     parser = argparse.ArgumentParser(prog="keepmounts", description=description, allow_abbrev=False,
-                                     usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]")
+                                     usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]\n"
+                                           "       %(prog)s --save FILE docker compose [options]")
     version = VERSION
     if portable_digest() is not None:
         version += " Unproved means this build lacks Rattle's compiler proof."
@@ -117,6 +121,7 @@ def settings(argv, description):
     mode.add_argument("--override", action="store_true", help="run even after a storage warning")
     mode.add_argument("--after-down", action="store_true",
                       help="check only, as if docker compose down had run before")
+    mode.add_argument("--save", metavar="FILE", help="save project mounts before down, without running Compose up or down")
     mode.add_argument("--demo", action="store_true", help="show a stop, without Docker")
     parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
                         help="compare with this container")
@@ -129,6 +134,8 @@ def settings(argv, description):
     if opts.demo:
         require(not (opts.command or opts.old or opts.root), "use --demo alone")
         return opts
-    opts.command = parse_command(opts.command)
+    if opts.save is not None:
+        require(opts.save and not (opts.old or opts.root), "save the whole project to a new file")
+    opts.command = parse_command(opts.command, project_only=opts.save is not None)
     opts.only_check = opts.check or opts.after_down
     return opts

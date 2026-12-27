@@ -41,6 +41,7 @@ A program that stops everything would keep most of these promises. So the page a
 | With `--check`, `--after-down` and `--demo` no container is started, stopped or changed | tests | `test_repair_and_retry`, `tests/everyday.py` expect |
 | After a stop every container is the same as before | tests | `tests/deploy.py` replace, `tests/everyday.py` expect |
 | The suggested rescue command refuses to overwrite an existing `saved.tar` | tests | `test_rescue_protects_an_existing_copy` |
+| Saving includes stopped replicas, omits unrelated environment values and refuses an existing file or a changed container list | tests | `tests/test_record.py` |
 | The preview leaves Compose files alone | inspection of the Python code | `preview` in `keepmounts` |
 | `--yes` is refused, since Compose would delete a changed volume without a question | tests | `tests/everyday.py` volume_options |
 

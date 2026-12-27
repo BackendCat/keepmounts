@@ -7,12 +7,14 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import tempfile
 import zipfile
 from functools import cache
 
 
 # With the container filesystem. An image is free to declare any number of volumes, and each is compared with all others.
 MOST_ROWS = 256
+MAX_INPUT = 16 * 1024 * 1024
 
 
 class Unknown(ValueError):
@@ -136,7 +138,7 @@ def executable():
 
 
 def checker(mode, raw):
-    require(len(raw) <= 16 * 1024 * 1024, "input exceeds 16 MiB, split the project")
+    require(len(raw) <= MAX_INPUT, "input exceeds 16 MiB, split the project")
     binary, descriptors = executable()
     call = subprocess.run([binary, mode], input=raw, capture_output=True, timeout=15, pass_fds=descriptors)
     if call.returncode == -signal.SIGILL:
@@ -323,3 +325,44 @@ def read_json(raw):
     call = checker("metadata", raw if isinstance(raw, bytes) else raw.encode())
     require(call.returncode == 0, "invalid or duplicate Docker JSON, check docker compose config")
     return json.loads(call.stdout)
+
+
+def mount_record(row):
+    """Only fields live_rows needs. Do not keep driver options or Engine paths."""
+    item = {"Type": row.kind, "Destination": path_text(row.target)}
+    if row.kind == "volume":
+        item.update(Name=row.name, Subpath="/".join(row.offset))
+    elif row.kind == "bind":
+        item["Source"] = path_text(row.offset)
+    return item
+
+
+def record_bytes(record):
+    # A checksum catches a partial write or edit. The owner still has to trust the file.
+    body = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    envelope = dict(record, sha256=hashlib.sha256(body).hexdigest())
+    raw = (json.dumps(envelope, sort_keys=True, indent=2) + "\n").encode()
+    require(len(raw) <= MAX_INPUT, "mount record exceeds 16 MiB")
+    return raw
+
+
+def publish(path, raw):
+    """Only a complete private file may appear under the requested, unused name."""
+    folder = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".keepmounts-")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise Unknown(f"{path} already exists. Choose a new name for the mount record.") from None
+    finally:
+        os.unlink(tmp)
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)

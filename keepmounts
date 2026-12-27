@@ -8,12 +8,14 @@ import signal
 import subprocess
 import sys
 from dataclasses import replace
+from datetime import datetime, timezone
 from os import stat
 from stat import S_ISDIR
 
 from command import FILE, parse_command, settings
-from storage import (Unknown, below, compare_all, covering, data_mounts, identifier, live_rows, parts,
-                     path_text, planned_rows, read_json, relevant, require, table)
+from storage import (MOST_ROWS, Unknown, below, compare_all, covering, data_mounts, identifier, live_rows, parts,
+                     mount_record, path_text, planned_rows, publish, read_json, record_bytes, relevant,
+                     require, table)
 
 STOP = 78
 STOPPED = "Stopped before up, nothing was changed. If you want this change, run once with --override."
@@ -37,11 +39,15 @@ def inspect(kind, *names):
     return reply
 
 
-def containers(**labels):
+def container_ids(**labels):
     """Also stopped ones. One-off containers of docker compose run are no part of a service."""
     wanted = [word for key, value in {**labels, "oneoff": "False"}.items()
               for word in ("--filter", f"label={LABEL}{key}={value}")]
-    names = run("docker", "container", "ls", "-aq", "--no-trunc", *wanted).decode().split()
+    return run("docker", "container", "ls", "-aq", "--no-trunc", *wanted).decode().split()
+
+
+def containers(**labels):
+    names = container_ids(**labels)
     return inspect("container", *names) if names else []
 
 
@@ -522,16 +528,79 @@ def compare_one(config, key, service, image, current, opts):
     yield from issues
 
 
-def preview(opts):
-    for path in opts.root.values():
-        roots(path, {}, {}, {}, [])
-    command = opts.command
+def compose_config(command):
     version = run(*command.compose, "version", "--short").decode().strip().lstrip("v")
     number = re.match(r"(\d+)\.(\d+)", version)
     require(number and tuple(map(int, number.groups())) >= (2, 17),
             f"Compose 2.17 or later is needed, this is {version}")
     # Compose doubles each dollar sign, so that its answer can be read as a Compose file again.
-    config = read_json(run(*command.config("config", "--format", "json", *command.services)).replace(b"$$", b"$"))
+    return read_json(run(*command.config("config", "--format", "json", *command.services)).replace(b"$$", b"$"))
+
+
+def engine_id():
+    value = run("docker", "info", "--format", "{{.ID}}").decode().strip()
+    require(value and value.isprintable(), "cannot identify the Docker server")
+    return value
+
+
+def volume_facts(names):
+    facts = {}
+    if names:
+        for item in inspect("volume", *sorted(names)):
+            name = identifier(item["Name"])
+            facts[name] = {"driver": item["Driver"], "created": item.get("CreatedAt")}
+        require(facts.keys() == names, "cannot identify the mounted volumes")
+    return facts
+
+
+def bind_facts(paths):
+    facts = {}
+    if paths:
+        local_host()
+        for path in sorted(paths):
+            entry = stat(path)
+            facts[path] = [entry.st_dev, entry.st_ino]
+    return facts
+
+
+def capture(project):
+    engine = engine_id()
+    when = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    ids = sorted(container_ids(project=project))
+    require(ids, f"No service containers for {project}. Cannot save mounts after down.")
+    require(len(ids) == len(set(ids)), "duplicate container in project")
+    records, volumes, binds = [], set(), set()
+    for expected, current in zip(ids, inspect("container", *ids)):
+        require(current["Id"] == expected and label(current, "project") == project
+                and label(current, "oneoff") == "False", "unexpected container in this project")
+        config = current["Config"]
+        require(isinstance(current["Mounts"], list) and isinstance(current["HostConfig"], dict),
+                "incomplete container inspection")
+        rows = live_rows(current)
+        refuse_bind(r.kind for r in rows)
+        # Check declarations and PGDATA before allowing a deploy script to discard the container.
+        roots(None, config, {}, config, rows)
+        require(len(rows) < MOST_ROWS, "too many mount targets, split the service")
+        issues = list(bind_issues(current, rows, rows))
+        require(not issues, "\n".join(issues))
+        volumes.update(r.name for r in rows if r.kind == "volume")
+        binds.update(path_text(r.offset) for r in rows if r.kind == "bind")
+        records.append({"service": identifier(label(current, "service")),
+                        "name": identifier(current["Name"].removeprefix("/")), "id": expected,
+                        "declared": sorted(config.get("Volumes") or {}), "pgdata": pgdata(config),
+                        "mounts": [mount_record(row) for row in rows]})
+    record = {"format": "keepmounts/1", "saved": when, "engine": engine, "project": project,
+              "containers": records, "volumes": volume_facts(volumes), "binds": bind_facts(binds)}
+    require(ids == sorted(container_ids(project=project)) and engine_id() == engine,
+            "the project changed during the save. Try again before down.")
+    return record
+
+
+def preview(opts):
+    for path in opts.root.values():
+        roots(path, {}, {}, {}, [])
+    command = opts.command
+    config = compose_config(command)
     services = config["services"]
     if command.has("--no-deps") and command.services:
         services = {key: services[key] for key in command.services}
@@ -585,6 +654,14 @@ def main(argv):
     if opts.demo:
         demo(opts)
         sys.stdout.close()  # Report a failed flush here, before interpreter shutdown.
+        return 0
+    if opts.save is not None:
+        project = identifier(compose_config(opts.command)["name"])
+        record = capture(project)
+        publish(opts.save, record_bytes(record))
+        total = len(record["containers"])
+        noun = "container" if total == 1 else "containers"
+        print(f"Saved mounts for {project} ({total} {noun}) to {opts.save}.", file=sys.stderr)
         return 0
     warnings = preview(opts)
     for warning in warnings:

@@ -24,6 +24,7 @@ Leave the old containers in place for comparison. Have the scheduler report any 
 |---|---|
 | `--check` | Only looks. It never starts anything |
 | `--override` | Accepts service warnings only. On macOS even this option stops at a current or planned bind mount, including a config or secret mounted from a file |
+| `--save FILE docker compose [PROJECT OPTIONS]` | Save the service containers of this project to a new file. Omit `up` and `down` |
 | `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
 | `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
 | `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
@@ -32,6 +33,32 @@ Leave the old containers in place for comparison. Have the scheduler report any 
 | `--version`, `--help` | Print and end |
 
 With `--root`, changes in the other folders of that service are not noticed. For a container made by `docker run`, stop it before using `--from`. Leave it in place for the comparison. If the Compose service already has containers, their mounts are checked too. Give `--from` and `--root` once for each service.
+
+## Before down
+
+For routine updates, keep the old containers until the check. If a deploy needs
+`down`, put this step in the script. Set `records` to an existing private directory
+outside the project. Use the same project name, files and Docker server for both calls.
+
+```bash
+run=$(mktemp -d "${records:?}/deploy.XXXXXXXX") &&
+  keepmounts --save "$run/mounts.json" docker compose -p blog &&
+  docker compose -p blog down
+```
+
+Run the whole chain together. If the save fails, leave the containers in place.
+A timer can miss a change just before removal. No lock prevents a second deploy
+between the commands. Serialize deployments and keep backups. A mount record
+contains no data files. It cannot undo `down -v`.
+
+The file includes stopped service containers, replicas and orphans in this
+project, excluding one-off runs. It contains paths, names, IDs, time, mount
+types, subpaths, declared volumes, PGDATA and filesystem identifiers. Keep it
+private. Other environment variables, unrelated labels and driver options
+are omitted. The file needs a new name on a filesystem with hard links.
+It is written with private permissions, synced and linked into place.
+A kill can leave a hidden temporary file. After a late error the complete
+record may already exist. Use a fresh name before trying again.
 
 ## Exit status
 

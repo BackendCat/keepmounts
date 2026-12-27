@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  patches:
+  checked:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -25,10 +25,3 @@ jobs:
 
           mkdir "$RUNNER_TEMP/faults"
           (cd "$RUNNER_TEMP/faults" && python3 "$GITHUB_WORKSPACE/tests/mutations.py")
-
-  checked:
-    needs: patches
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - run: echo 'Every part passed.'

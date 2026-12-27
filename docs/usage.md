@@ -41,7 +41,8 @@ With `--root`, changes in the other folders of that service are not noticed. For
 
 For routine updates, keep the old containers until the check. If a deploy needs
 `down`, put this step in the script. Set `records` to an existing private directory
-outside the project. Use the same project name, files and Docker server for both calls.
+outside the project. For the save and down commands, specify the old project
+name, files and Docker server. Keep the printed record path with the deployment log.
 
 ```bash
 run=$(mktemp -d "${records:?}/deploy.XXXXXXXX") &&
@@ -66,7 +67,9 @@ record may already exist. Use a fresh name before trying again.
 ## Check a saved project
 
 Use the record for that deployment. Prepare the local images for the new plan
-and use the same Docker server. Run this even if the project name changed.
+and use the same Docker server. Pass the exact project name, files and options
+you plan to use for the next start. If you intend to start under another name,
+replace `-p blog` here with the new name. Checking the old name can hide a change.
 
 ```bash
 keepmounts --saved "$run/mounts.json" docker compose -p blog up --pull never -d

@@ -26,7 +26,7 @@ use the adjacent `locations` after checking its SHA-256 digest.
 
 ## Repeat the tests with Docker
 
-On a disposable local daemon reserve the night-mounts- prefix. Use
+On a disposable local daemon reserve the night-mounts- and night-keep-before-down- prefixes. Use
 Compose 5.8.0, Engine with volume subpaths, GCC with static libc, curl,
 and PyYAML 6.0.3. Leave enough free space for the tests (at least 5 GiB).
 Start in the checkout. The Docker tests download pinned public Compose
@@ -41,6 +41,12 @@ mkdir "$work/docker" "$work/adapter" "$work/proofs"
 (cd "$work/adapter" && python3 "$repo/tests/mutations.py")
 (cd "$work/proofs" && python3 "$repo/tests/faults.py")
 ```
+
+To repeat the saved mount cases alone, use
+`python3 -I tests/after_down.py /absolute/path/to/keepmounts "$work/docker/image.tar"`.
+This test uses a private temporary directory and unique container names.
+It removes each container by name. A second container holds the anonymous
+volume across removal. All test volumes and the marker image are removed.
 
 The script compares 500 random pairs of containers and 200 random Compose updates with what the containers really see. It then makes the
 everyday changes of `everyday.py`, updates the 34 public images of `updates.py`, and runs six losses and twenty public Compose files.

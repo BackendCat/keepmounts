@@ -26,6 +26,7 @@ import_marker() {
   image_name=$name
 }
 
+python3 -I "$tests/after_down.py" "$tool" "$archive"
 import_marker night-mounts-judge:v1
 (
   cd pairs

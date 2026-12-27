@@ -6,6 +6,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 FAULTS = [
+    ("mac-bind", "keepmounts", 'if sys.platform == "darwin" and "bind" in kinds:', 'if False:'),
+    ("mac-override", "keepmounts", 'except DesktopBind:', 'except InterruptedError:'),
     ("initial", "keepmounts", "if key not in opts.root:", "if False:"),
     ("initial-status", "keepmounts", 'print(f"{key}: first start, {note}", file=sys.stderr)', 'yield note'),
     ("initial-override", "keepmounts", 'path = (service.get("environment") or {}).get("PGDATA", pgdata(image))', 'path = pgdata(image)'),

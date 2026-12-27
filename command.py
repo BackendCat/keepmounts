@@ -3,9 +3,9 @@ import argparse
 import os
 from dataclasses import dataclass, field
 
-from storage import identifier, require
+from storage import identifier, portable_digest, require
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 NAME = ("-p", "--project-name")
 FILE = ("-f", "--file")
 # Options that take a value, then options that take none.
@@ -108,7 +108,10 @@ def assignments(values):
 def settings(argv, description):
     parser = argparse.ArgumentParser(prog="keepmounts", description=description, allow_abbrev=False,
                                      usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]")
-    parser.add_argument("--version", action="version", version=VERSION)
+    version = VERSION
+    if portable_digest() is not None:
+        version += " Unproved means this build lacks Rattle's compiler proof."
+    parser.add_argument("--version", action="version", version=version)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check only, never start services")
     mode.add_argument("--override", action="store_true", help="run even after a storage warning")

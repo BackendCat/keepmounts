@@ -12,7 +12,10 @@ def pack(core, output):
         with ZipFile(out, "w", compression=ZIP_DEFLATED) as bundle:
             for name, path in (("__main__.py", ROOT / "keepmounts"), ("command.py", ROOT / "command.py"),
                                ("storage.py", ROOT / "storage.py"), ("locations", core)):
-                bundle.writestr(ZipInfo(name), path.read_bytes(), compress_type=ZIP_DEFLATED)
+                data = path.read_bytes()
+                if name.endswith(".py"):
+                    compile(data, name, "exec", dont_inherit=True)
+                bundle.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
     output.chmod(0o755)
 
 

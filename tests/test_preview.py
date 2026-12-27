@@ -275,6 +275,57 @@ class Preview(unittest.TestCase):
         self.service["volumes"] = [{"type": "bind", "target": "/data", "source": path, "bind": {}}]
         self.old["Mounts"] = [{"Type": "bind", "Destination": "/data", "Source": path}]
 
+    def mac_refusal(self, *args):
+        for mode in ([], ["--check"], ["--override"]):
+            with self.subTest(mode=mode), patch("sys.platform", "darwin"), \
+                    patch.dict(main.__globals__, run=self.engine, read_json=json.loads,
+                               local_image=Mock(side_effect=AssertionError("inspected image")),
+                               stat=Mock(side_effect=AssertionError("checked host path"))):
+                with self.assertRaisesRegex(Unknown, "Linux Docker host") as error:
+                    main([*mode, *command, *args])
+                self.assertIsInstance(error.exception, tool["DesktopBind"])
+
+    def test_mac_bind_issues(self):
+        self.bind("/vm")
+        rows = live_rows(self.old)
+        with patch("sys.platform", "darwin"), self.assertRaises(tool["DesktopBind"]):
+            list(tool["bind_issues"](self.old, [], rows))
+
+    def test_mac_first_bind(self):
+        self.bind("/vm")
+        self.old = None
+        self.mac_refusal()
+
+    def test_mac_project_files(self):
+        for key in ("configs", "secrets"):
+            self.service[key] = [{"source": "settings"}]
+            self.config[key] = {"settings": {"file": "/vm/settings"}}
+            with self.subTest(key=key):
+                self.mac_refusal()
+            del self.service[key]
+
+    def test_mac_removed_bind_on_second_replica(self):
+        import copy
+        other = copy.deepcopy(self.old)
+        other["Name"] = "/night-mounts-test-db-2"
+        other["Mounts"] = [{"Type": "bind", "Destination": "/data", "Source": "/vm"}]
+        self.others = [self.old]
+        self.old = other
+        self.mac_refusal()
+
+    def test_mac_orphan_bind(self):
+        import copy
+        other = copy.deepcopy(self.old)
+        other["Name"] = "/night-mounts-test-unused-1"
+        other["Config"]["Labels"]["com.docker.compose.service"] = "unused"
+        other["Mounts"] = [{"Type": "bind", "Destination": "/data", "Source": "/vm"}]
+        self.others = [other]
+        self.mac_refusal("--remove-orphans")
+
+    def test_mac_named_volume(self):
+        with patch("sys.platform", "darwin"):
+            self.preview(0)
+
     def test_same_path_evidence(self):
         self.bind("/sample")
         first = os.stat_result((0o40755, 55, 11, 0, 0, 0, 0, 0, 0, 0))

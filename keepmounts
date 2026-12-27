@@ -83,6 +83,25 @@ def roots(explicit, current, service, image, old):
     return list(dict.fromkeys(requests))
 
 
+class DesktopBind(Unknown):
+    """A Mac path cannot establish the identity of a folder in the Linux VM."""
+
+
+def refuse_bind(kinds):
+    if sys.platform == "darwin" and "bind" in kinds:
+        raise DesktopBind("check host folders on the Linux Docker host")
+
+
+def planned_kinds(config, service):
+    for item in service.get("volumes", []):
+        yield item["type"]
+    for key in ("configs", "secrets"):
+        for item in service.get(key) or []:
+            source = (config.get(key) or {}).get(item["source"]) or {}
+            if source.get("file"):
+                yield "bind"
+
+
 def local_host():
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
@@ -109,6 +128,7 @@ def bind_issues(current, before, after):
     binds = [r for r in after if r.kind == "bind" and not system(r)]
     if not binds:
         return
+    refuse_bind(row.kind for row in binds)
     local_host()
     live = live_root(current)
 
@@ -416,6 +436,7 @@ def first_pgdata(config, service, name, command):
 
 
 def check(config, key, service, opts):
+    refuse_bind(planned_kinds(config, service))
     project = identifier(config["name"])
     if key in opts.root:
         roots(opts.root[key], {}, {}, {}, [])
@@ -445,6 +466,7 @@ def check(config, key, service, opts):
                 print(f"{key}: first start, {note}", file=sys.stderr)
         return
 
+    refuse_bind(m["Type"] for container in found for m in container["Mounts"])
     try:
         image = local_image(service, name, opts.command)
     except Unknown as error:
@@ -523,6 +545,7 @@ def preview(opts):
         for other in containers(project=identifier(config["name"])):
             if label(other, "service") in known:
                 continue
+            refuse_bind(m["Type"] for m in other["Mounts"])
             for row in live_rows(other):
                 if row.kind == "volume" and row.name not in kept:
                     name = other["Name"].lstrip("/")
@@ -531,6 +554,8 @@ def preview(opts):
         identifier(key)
         try:
             issues = list(check(config, key, service, opts))
+        except DesktopBind:
+            raise
         except Unknown as error:
             issues = [str(error)]
         except MALFORMED:

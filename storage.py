@@ -1,5 +1,6 @@
 """Translate Engine and Compose declarations to root-relative mount tables."""
 from dataclasses import dataclass, replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -102,12 +103,30 @@ def relevant(rows, root):
 
 
 @cache
+def portable_digest():
+    archive = getattr(__loader__, "archive", None)
+    if not archive:
+        return None
+    with zipfile.ZipFile(archive) as bundle:
+        if "locations" in bundle.namelist():
+            return None
+        require("locations.sha256" in bundle.namelist(), "missing locations checksum")
+        return bundle.read("locations.sha256")
+
+
+@cache
 def executable():
-    # In the installed zipapp the checker never lands in a shared directory.
     archive = getattr(__loader__, "archive", None)
     if not archive:
         default = Path(__file__).resolve().parent / ".cache" / "locations"
         return os.environ.get("KEEPMOUNTS_CORE", default), ()
+    expected = portable_digest()
+    if expected is not None:
+        sibling = Path(archive).resolve().with_name("locations")
+        require(hashlib.sha256(sibling.read_bytes()).hexdigest().encode() == expected,
+                "install locations and keepmounts together from one archive")
+        return sibling, ()
+    # The proved Linux checker never lands in a shared directory.
     with zipfile.ZipFile(archive) as bundle:
         binary = bundle.read("locations")
     fd = os.memfd_create("keepmounts", os.MFD_CLOEXEC)
@@ -120,7 +139,10 @@ def checker(mode, raw):
     require(len(raw) <= 16 * 1024 * 1024, "input exceeds 16 MiB, split the project")
     binary, descriptors = executable()
     call = subprocess.run([binary, mode], input=raw, capture_output=True, timeout=15, pass_fds=descriptors)
-    require(call.returncode != -signal.SIGILL, "this processor has no AVX2, which keepmounts needs")
+    if call.returncode == -signal.SIGILL:
+        if portable_digest() is not None:
+            raise Unknown("checker stopped on an illegal instruction")
+        raise Unknown("this processor has no AVX2, which keepmounts needs")
     return call
 
 

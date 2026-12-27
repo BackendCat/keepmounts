@@ -235,15 +235,30 @@ def live_rows(container):
     return list(entries.values())
 
 
-def data_mounts(current, config, service, image, inherit, compose):
+def check_bind_specs(current, rows):
+    """HostConfig.Binds also carries volumes in Docker's short syntax."""
+    entries = table(rows)
+    for spec in current["HostConfig"].get("Binds") or []:
+        fields = spec.split(":")
+        if len(fields) > 1 and not fields[-1].startswith("/"):
+            fields.pop()  # Mode.
+        require(len(fields) in (1, 2), "ambiguous bind specification")
+        row = entries.get(parts(fields[-1]))
+        require(row and row.kind in ("bind", "volume"), "incomplete live mount list")
+        if len(fields) == 2:
+            source = path_text(row.offset) if row.kind == "bind" else row.name
+            require(source == fields[0], "conflicting mount sources")
+
+
+def data_mounts(current, config, service, image, inherit, compose, saved=False):
     """A planned project file can stand for a live file bind, never a volume."""
-    targets, mounted = set(), set()
+    targets, mounted = {}, set()
     for key, folder in (("secrets", "/run/secrets/"), ("configs", "/")):
         for item in service.get(key) or []:
             name = item.get("target") or item["source"]
             target = parts(name if name.startswith("/") else folder + name)
-            targets.add(target)
             source = (config.get(key) or {}).get(item["source"]) or {}
+            targets[target] = source.get("file")
             # Compose writes these into the container, or refuses to create it. Nothing is mounted over data.
             if not any(source.get(kind) for kind in ("content", "environment", "external")):
                 mounted.add(target)
@@ -251,6 +266,9 @@ def data_mounts(current, config, service, image, inherit, compose):
     # A bind where the service still declares a volume of its own is data, not an earlier project file.
     declared = {parts(m["target"]) for m in service.get("volumes", [])} - mounted
     files = {r.target for r in live if compose and r.kind == "bind" and r.target in targets and r.target not in declared}
+    if saved:
+        # A future file at this path is no evidence that the old bind was a config.
+        files = {r.target for r in live if r.target in files and targets[r.target] == path_text(r.offset)}
     old = [r for r in live if r.target not in files]
     planned = planned_rows(config, service, image, old if inherit else [])
     # A file also blocks any mount below it. Compare the resulting tree at
@@ -263,9 +281,9 @@ def data_mounts(current, config, service, image, inherit, compose):
             blocked.add(parent)
         elif row.target not in mounted:
             new.append(row)
-    volumes = {r.target for r in old + planned if r.kind == "volume"}
+    data = {r.target for r in old + planned if r.kind == "volume" or (saved and r.kind == "bind")}
     for path in sorted(mounted):
-        if path in blocked or any(path[:i] in volumes for i in range(len(path) + 1)):
+        if path in blocked or any(path[:i] in data for i in range(len(path) + 1)):
             # A file already here still blocks a newly requested child mount.
             if path in files:
                 old.append(Mount(path, "project", "file"))

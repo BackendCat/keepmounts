@@ -63,6 +63,8 @@ are omitted. The file needs a new name on a filesystem with hard links.
 It is written with private permissions, synced and linked into place.
 A kill can leave a hidden temporary file. After a late error the complete
 record may already exist. Use a fresh name before trying again.
+If a volume has no creation time or driver, the record is still written
+but the save returns 78. Leave the containers in place.
 
 ## Check a saved project
 
@@ -208,13 +210,17 @@ If the change is what you want, run the same command once with `--override`.
 
 It looks at every container of the service, running or stopped, and at each volume and each folder of the host in it. Below each of them it compares every path, so a mount inside another one counts too. For the new container it follows the rules of Compose: a volume without a name goes over to the next container only if the path is the same, and never with `-V`.
 
-These count as the same: the same volume name, also with other driver options, since Docker does not change a volume that exists; the same path on the host; and a nonempty or unreadable folder at the same relative path once the old folder and project have gone. Verify the contents. Memory (`tmpfs`) is empty after each start and is not data. Secrets and configs come from the project and are not data either. But a config or secret from a `file` is mounted, and a new one can hide the contents of a volume. If its target is at, above or inside a live volume, move the file outside the volume before you run `up`. One with `content` or `environment` is not mounted: Compose writes it into the container, also over a file of that name in a volume, and keepmounts does not check it. A Compose bind mount already at the target is assumed to be a project file. Check it by hand if you are replacing a host folder.
+In a live check these count as the same: the same volume name, also with other driver options, since Docker does not change a volume that exists; the same path on the host; and a nonempty or unreadable folder at the same relative path once the old folder and project have gone. Verify the contents. Memory (`tmpfs`) is empty after each start and is not data. Secrets and configs come from the project and are not data either. But a config or secret from a `file` is mounted, and a new one can hide the contents of a volume. If its target is at, above or inside a live volume, move the file outside the volume before you run `up`. One with `content` or `environment` is not mounted: Compose writes it into the container, also over a file of that name in a volume, and keepmounts does not check it. A Compose bind mount already at the target is assumed to be a project file. Check it by hand if you are replacing a host folder.
 
-These are not noticed:
+For saved checks there is no assumption that moving the project also moved
+a bind. A planned config or secret at a saved bind target needs the same
+source path. A new file mount inside a saved bind counts as a change too.
+
+Live checks can miss the following changes.
 
 - another user in the container who may not read the old files;
 - a data folder set in a way that Docker does not know, such as a line in the configuration of the application, or a variable other than `PGDATA`;
 - a renamed project whose old containers are gone. First starts list new non-external named volumes and missing binds;
 - a replaced folder, or a missing disk below an empty mount point, unless you run it as root.
 
-It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. The preview leaves Compose files alone. Its messages have the names of services, volumes and paths, so do not post them without a look.
+It reads with `docker compose config`, `docker container`, `docker image`, `docker volume` and `docker context`, and it looks at the folders on the host. Records also use the server ID from `docker info`. Only `--sizes` asks for `docker system df`. The preview leaves Compose files alone. Its messages have the names of services, volumes and paths, so do not post them without a look.

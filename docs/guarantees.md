@@ -44,6 +44,7 @@ A program that stops everything would keep most of these promises. So the page a
 | In a real Compose project all six marker files survive the checked restart. A surviving anonymous volume is reported as a change | tests | `tests/after_down.py` |
 | After removal a saved named volume can pass. A new anonymous volume, a missing service, a changed creation time or a replaced bind directory stops the check | tests | `tests/test_record.py` |
 | Volume clues return 78 even for one project label match. Disk usage is opt-in. Zero and unknown sizes differ | tests | `tests/test_record.py` |
+| A config cannot replace a saved bind with a different source unnoticed. Incomplete bind lists and missing volume dates stop a deploy script that checks the save status | tests | `tests/test_record.py` |
 | Saving includes stopped replicas, omits unrelated environment values and refuses an existing file or a changed container list | tests | `tests/test_record.py` |
 | The preview leaves Compose files alone | inspection of the Python code | `preview` in `keepmounts` |
 | `--yes` is refused, since Compose would delete a changed volume without a question | tests | `tests/everyday.py` volume_options |

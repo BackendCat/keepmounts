@@ -71,6 +71,13 @@ def run(tool, archive, cleanup):
     assert 'volume key="disk"' in call(tool, "--volumes", volume, status=78)
     plan(base + ["/d/log"])
     assert "/d/log could start EMPTY" in call(*check, status=78)
+    plan(["disk:/d"])
+    config = json.loads(path.read_text())
+    Path("settings").write_text("synthetic")
+    config["configs"] = {"settings": {"file": "./settings"}}
+    config["services"]["db"]["configs"] = [{"source": "settings", "target": "/files"}]
+    path.write_text(json.dumps(config))
+    assert "/files could start EMPTY" in call(*check, status=78)
     plan(base, "/d/next")
     assert "moves from /d/db to /d/next" in call(*check, status=78)
     plan(base)

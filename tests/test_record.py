@@ -224,13 +224,13 @@ class Record(unittest.TestCase):
             self.assertIn("device or inode", self.invoke(self.replay, 78))
             directory.rmdir()
             self.assertIn("missing", self.invoke(self.replay, 78))
-        with patch("sys.platform", "darwin"), self.assertRaisesRegex(Unknown, "Linux Docker host"):
+        with patch("sys.platform", "darwin"), redirect_stderr(io.StringIO()), self.assertRaisesRegex(Unknown, "Linux Docker host"):
             main(self.replay)
 
     def test_wrong_server_bad_file_and_conflicting_modes(self):
         self.before_down()
         self.engine = b"server-two"
-        with self.assertRaisesRegex(Unknown, "another Docker server"):
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(Unknown, "another Docker server"):
             main(self.replay)
         self.engine = b"server-one"
         with self.assertRaisesRegex(Unknown, "--from"):
@@ -287,3 +287,38 @@ class Record(unittest.TestCase):
                     ["--volumes", "--sizes", "bad{{name}}"], ["--sizes", *COMPOSE, "up"]):
             with self.assertRaises(Unknown):
                 main(bad)
+
+    def test_project_file_cannot_replace_a_saved_data_bind(self):
+        host = str(self.path.parent)
+        self.db["Config"].update(Env=[], Volumes=None)
+        self.db["Mounts"] = [{"Type": "bind", "Source": host, "Destination": "/d"}]
+        self.db["HostConfig"]["Binds"] = [host + ":/d:rw"]
+        self.image.clear()
+        self.config["services"]["db"].update(volumes=[], configs=[{"source": "app", "target": "/d"}])
+        with patch("sys.platform", "linux"):
+            self.before_down()
+            for config in ({"file": "/another/file"}, {"content": "x"}):
+                self.config["configs"] = {"app": config}
+                self.assertIn("/d", self.invoke(self.replay, 78))
+            self.config["configs"] = {"app": {"file": host}}
+            self.invoke(self.replay)
+            self.config["services"]["db"]["configs"][0]["target"] = "/d/child"
+            self.config["services"]["db"]["volumes"] = [{"type": "bind", "source": host, "target": "/d"}]
+            self.config["configs"] = {"app": {"file": "/another/file"}}
+            self.assertIn("/d/child", self.invoke(self.replay, 78))
+
+    def test_incomplete_inspect_cannot_authorize_down(self):
+        self.db["Config"].update(Env=[], Volumes=None)
+        self.db["Mounts"] = []
+        for bind in ("/missing:/d:rw", "disk:/d", "/d"):
+            self.db["HostConfig"]["Binds"] = [bind]
+            with self.assertRaisesRegex(Unknown, "incomplete"):
+                main(self.save)
+            self.assertFalse(self.path.exists())
+
+    def test_undated_volume_preserves_evidence_but_stops_deploy(self):
+        del self.volumes["blog_disk"]["CreatedAt"]
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(Unknown, "creation.*blog_disk"):
+            main(self.save)
+        self.assertTrue(self.path.exists())
+        self.assertIn("Cannot tell", self.invoke(["--saved", str(self.path), *COMPOSE, "up"], 78))

@@ -13,7 +13,7 @@ from os import stat
 from stat import S_ISDIR
 
 from command import FILE, parse_command, settings
-from storage import (MOST_ROWS, Unknown, below, compare_all, covering, data_mounts, identifier, live_rows, parts,
+from storage import (MOST_ROWS, Unknown, below, check_bind_specs, compare_all, covering, data_mounts, identifier, live_rows, parts,
                      mount_record, path_text, planned_rows, publish, read_json, read_record, record_bytes, relevant,
                      require, table)
 
@@ -514,7 +514,7 @@ def compare_one(config, key, service, image, current, opts):
     ours = before == project and label(current, "service") == key
     container = current["Name"].lstrip("/")
     inherit = ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))
-    old, new = data_mounts(current, config, service, image, inherit, bool(before))
+    old, new = data_mounts(current, config, service, image, inherit, bool(before), saved=bool(opts.saved))
     if not opts.saved:
         old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)
@@ -563,7 +563,7 @@ def volume_facts(names):
     if names:
         for item in inspect("volume", *sorted(names)):
             name = identifier(item["Name"])
-            facts[name] = {"driver": item["Driver"], "created": item.get("CreatedAt")}
+            facts[name] = {"driver": item.get("Driver"), "created": item.get("CreatedAt")}
         require(facts.keys() == names, "cannot identify the mounted volumes")
     return facts
 
@@ -592,6 +592,7 @@ def capture(project):
         require(isinstance(current["Mounts"], list) and isinstance(current["HostConfig"], dict),
                 "incomplete container inspection")
         rows = live_rows(current)
+        check_bind_specs(current, rows)
         refuse_bind(r.kind for r in rows)
         # Check declarations and PGDATA before allowing a deploy script to discard the container.
         roots(None, config, {}, config, rows)
@@ -641,6 +642,10 @@ def saved_project(data):
     return history
 
 
+def dated(facts):
+    return all(isinstance(facts[key], str) and facts[key].strip() for key in ("driver", "created"))
+
+
 def check_evidence(data):
     """Names can be reused. A mismatch disproves continuity, a match cannot prove it."""
     require(engine_id() == data["engine"], "cannot tell. The record is from another Docker server.")
@@ -648,7 +653,7 @@ def check_evidence(data):
     try:
         actual = volume_facts(volumes.keys())
         for name, facts in volumes.items():
-            if not facts["created"] or not facts["driver"] or facts != actual[name]:
+            if not dated(facts) or facts != actual[name]:
                 yield f"Cannot tell whether volume {name} is the same. Its creation time or driver changed or is missing."
     except Unknown as error:
         yield f"Cannot tell whether the saved volumes still exist. {error}"
@@ -791,6 +796,8 @@ def main(argv):
         total = len(record["containers"])
         noun = "container" if total == 1 else "containers"
         print(f"Saved mounts for {project} ({total} {noun}) to {opts.save}.", file=sys.stderr)
+        for name, facts in record["volumes"].items():
+            require(dated(facts), f"Missing creation time or driver for volume {name}. Leave the containers in place.")
         return 0
     if opts.saved:
         try:

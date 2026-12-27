@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Record the mounts of a Compose project before removing its containers with `keepmounts --save FILE docker compose`. The file contains metadata. Keep separate backups of the data.
+- Use `--saved FILE` before a Compose up command to check against a record after removal. The check never starts Compose up. A changed or missing storage location, or an incomplete comparison, gives 78.
 
 ## 0.2.5 - 2026-12-27
 

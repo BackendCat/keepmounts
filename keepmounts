@@ -14,7 +14,7 @@ from stat import S_ISDIR
 
 from command import FILE, parse_command, settings
 from storage import (MOST_ROWS, Unknown, below, compare_all, covering, data_mounts, identifier, live_rows, parts,
-                     mount_record, path_text, planned_rows, publish, read_json, record_bytes, relevant,
+                     mount_record, path_text, planned_rows, publish, read_json, read_record, record_bytes, relevant,
                      require, table)
 
 STOP = 78
@@ -266,7 +266,7 @@ def visible(old, newrows):
     return ""
 
 
-def image_changes(current, image, old, new):
+def image_changes(current, image, old, new, saved=False):
     # VOLUME is evidence of a new destination, not an application setting.
     previous = set(current.get("Volumes") or {})
     for path in sorted(set(image.get("Volumes") or {}) - previous):
@@ -278,15 +278,16 @@ def image_changes(current, image, old, new):
         sources = [r for r in old if path_text(r.target) in previous or
                    (not previous and r.kind in ("bind", "volume"))]
         if not sources:
-            yield (f"The image now declares {path} on {future.show()}. "
-                   "Copy any files there out of the old container before replacing it.")
+            advice = ("Check your backups for files from the old container." if saved else
+                      "Copy any files there out of the old container before replacing it.")
+            yield f"The image now declares {path} on {future.show()}. " + advice
         for row in sources:
             yield (f"The image now declares {path} on {future.show()}. "
                    f"{path_text(row.target)} used {row.show()}." + visible(row, new)
                    + " Check the image migration guide or set --root for the data folder.")
 
 
-def changes(oldrows, newrows, requests, config):
+def changes(oldrows, newrows, requests, config, saved=False):
     reported = set()
     for oldroot, newroot, old, new in compare_all(oldrows, newrows, requests):
         if oldroot != newroot:
@@ -299,19 +300,23 @@ def changes(oldrows, newrows, requests, config):
         if (source, target) in reported:
             continue
         reported.add((source, target))
-        advice = repair(source, target, newrows, new.target, config)
-        yield (f"{path_text(new.target)} could start EMPTY. Old storage is {old.show()}. "
-               f"New storage is {new.show()}." + visible(old, newrows) + "\n  " + advice)
+        if saved:
+            yield (f"{path_text(new.target)} could start EMPTY. Saved storage was {old.show()}. "
+                   f"Planned storage is {new.show()}.")
+        else:
+            advice = repair(source, target, newrows, new.target, config)
+            yield (f"{path_text(new.target)} could start EMPTY. Old storage is {old.show()}. "
+                   f"New storage is {new.show()}." + visible(old, newrows) + "\n  " + advice)
 
 
-def report(current, old, new, requests, config, narrowed):
+def report(current, old, new, requests, config, narrowed, saved=False):
     if narrowed:
         for path in {path for pair in requests for path in pair}:
             require(not any(below(path, s) or below(s, path) for s in SYSTEM),
                     "Docker manages part of this path, narrow --root to your data directory")
     before = list(dict.fromkeys(r for a, _ in requests for r in relevant(old, a)))
     after = [r for _, b in requests for r in relevant(new, b)] if narrowed else new
-    issues = list(changes(old, new, requests, config)) if requests else []
+    issues = list(changes(old, new, requests, config, saved)) if requests else []
     issues.extend(bind_issues(current, before, list(dict.fromkeys(after))))
     return issues
 
@@ -445,6 +450,7 @@ def check(config, key, service, opts):
     refuse_bind(planned_kinds(config, service))
     project = identifier(config["name"])
     if service.get("provider"):
+        require(not opts.saved, "cannot tell how the provider mounts storage")
         return
     count = service.get("scale", service.get("deploy", {}).get("replicas", 1))
     for scale in opts.command.values("--scale"):
@@ -452,7 +458,11 @@ def check(config, key, service, opts):
         count = int(number) if target == key else count
     compatibility = opts.command.has("--compatibility") or os.getenv("COMPOSE_COMPATIBILITY", "").lower() in ("true", "1", "t")
     name = service.get("image") or (f"{project}_{key}" if compatibility else f"{project}-{key}")
-    if key in opts.old:
+    if opts.saved:
+        found = opts.history.get(key)
+        require(found, "cannot tell which storage was used. No saved container for this service.")
+        require(count > 0, "no container is planned for this saved service")
+    elif key in opts.old:
         found = inspect("container", opts.old[key])
         # Importing from docker run must not hide a service that Compose would replace.
         if not label(found[0], "project"):
@@ -476,7 +486,7 @@ def check(config, key, service, opts):
     except Unknown as error:
         # After a rename the new image often has not been built yet.
         for current in found:
-            if label(current, "project") not in ("", project):
+            if not opts.saved and label(current, "project") not in ("", project):
                 yield project_warning(current, opts.command)
         yield str(error)
         return
@@ -505,18 +515,23 @@ def compare_one(config, key, service, image, current, opts):
     container = current["Name"].lstrip("/")
     inherit = ours and not (opts.after_down or opts.command.has("-V", "--renew-anon-volumes"))
     old, new = data_mounts(current, config, service, image, inherit, bool(before))
-    old = follow_move(current, old, new, opts.command)
+    if not opts.saved:
+        old = follow_move(current, old, new, opts.command)
     explicit = opts.root.get(key)
     requests = roots(explicit, current["Config"], service, image, old)
-    issues = report(current, old, new, requests, config, bool(explicit))
+    issues = report(current, old, new, requests, config, bool(explicit), bool(opts.saved))
     if not explicit:
         previous_dir = pgdata(current["Config"])
         future_dir = (service.get("environment") or {}).get("PGDATA", pgdata(image))
         if bool(previous_dir) != bool(future_dir):
             issues.append("Only one of the two images sets PGDATA. Read the migration guide of the image and set --root.")
         if not previous_dir or previous_dir == future_dir:
-            issues.extend(image_changes(current["Config"], image, old, new))
+            issues.extend(image_changes(current["Config"], image, old, new, bool(opts.saved)))
 
+    if opts.saved:
+        for issue in issues:
+            yield f"Saved container {container}. {issue}"
+        return
     if before and before != project:
         yield project_warning(current, opts.command)
     elif not before:
@@ -596,6 +611,59 @@ def capture(project):
     return record
 
 
+def saved_project(data):
+    """Rebuild just the inspect fields used by the comparison. No old PID or working directory."""
+    project = identifier(data["project"])
+    when = datetime.strptime(data["saved"], "%Y-%m-%dT%H:%M:%S+00:00")
+    history, ids, volumes, binds = {}, set(), set(), set()
+    for item in data["containers"]:
+        key = identifier(item["service"])
+        name = identifier(item["name"])
+        require(identifier(item["id"]) not in ids, "duplicate saved container")
+        ids.add(item["id"])
+        path = item["pgdata"]
+        declared = item["declared"]
+        require(isinstance(declared, list) and isinstance(item["mounts"], list), "missing mount list")
+        config = {"Labels": {LABEL + "project": project, LABEL + "service": key},
+                  "Env": [] if path is None else ["PGDATA=" + path], "Volumes": dict.fromkeys(declared)}
+        current = {"Config": config, "Name": "/" + name, "State": {"Running": False},
+                   "HostConfig": {}, "Mounts": item["mounts"]}
+        rows = live_rows(current)
+        require([mount_record(r) for r in rows] == item["mounts"] and len(rows) < MOST_ROWS,
+                "invalid saved mounts")
+        roots(None, config, {}, config, rows)
+        volumes.update(r.name for r in rows if r.kind == "volume")
+        binds.update(path_text(r.offset) for r in rows if r.kind == "bind")
+        history.setdefault(key, []).append(current)
+    require(history and data["volumes"].keys() == volumes and data["binds"].keys() == binds,
+            "incomplete project record")
+    print(f"Checking {project} as saved at {when} UTC. This checks storage locations only.", file=sys.stderr)
+    return history
+
+
+def check_evidence(data):
+    """Names can be reused. A mismatch disproves continuity, a match cannot prove it."""
+    require(engine_id() == data["engine"], "cannot tell. The record is from another Docker server.")
+    volumes = data["volumes"]
+    try:
+        actual = volume_facts(volumes.keys())
+        for name, facts in volumes.items():
+            if not facts["created"] or not facts["driver"] or facts != actual[name]:
+                yield f"Cannot tell whether volume {name} is the same. Its creation time or driver changed or is missing."
+    except Unknown as error:
+        yield f"Cannot tell whether the saved volumes still exist. {error}"
+    binds = data["binds"]
+    if binds:
+        refuse_bind(["bind"])
+        try:
+            current = bind_facts(binds)
+            for path, facts in binds.items():
+                if facts != current[path]:
+                    yield f"Cannot tell whether {path} is the same. Its device or inode changed."
+        except OSError as error:
+            yield f"Cannot tell whether the saved host paths still exist. {error}"
+
+
 def preview(opts):
     for path in opts.root.values():
         roots(path, {}, {}, {}, [])
@@ -607,7 +675,15 @@ def preview(opts):
     require(services and set(command.services + list(opts.old) + list(opts.root)) <= services.keys(),
             "no such service in this project")
     warnings = []
-    if command.has("--remove-orphans"):
+    if opts.saved:
+        data = read_record(opts.saved)
+        opts.history = saved_project(data)
+        warnings.extend(check_evidence(data))
+        if data["project"] != config["name"]:
+            warnings.append(f"Saved project {data['project']} differs from planned project {identifier(config['name'])}.")
+        for key in sorted(opts.history.keys() - services.keys()):
+            warnings.append(f"{key}: saved service missing from the plan. Cannot tell where its data will go.")
+    elif command.has("--remove-orphans"):
         # An existing service can have unrelated orphans, even from another image.
         known = run(*command.config("--profile", "*", "config", "--services")).decode().split()
         kept = {volume["name"] for volume in config.get("volumes", {}).values()}
@@ -663,6 +739,18 @@ def main(argv):
         noun = "container" if total == 1 else "containers"
         print(f"Saved mounts for {project} ({total} {noun}) to {opts.save}.", file=sys.stderr)
         return 0
+    if opts.saved:
+        try:
+            warnings = preview(opts)
+        except Unknown as error:
+            raise Unknown(f"Cannot check the saved project. {error}") from None
+        except MALFORMED:
+            raise Unknown("Cannot read the mount record or Docker reply.") from None
+        if not warnings:
+            print("Checked paths agree with the record. Verify its date and your backups before starting.", file=sys.stderr)
+        for warning in warnings:
+            print(warning, file=sys.stderr)
+        return STOP if warnings else 0
     warnings = preview(opts)
     for warning in warnings:
         print(warning, file=sys.stderr)

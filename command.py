@@ -121,6 +121,7 @@ def settings(argv, description):
     mode.add_argument("--override", action="store_true", help="run even after a storage warning")
     mode.add_argument("--after-down", action="store_true",
                       help="check only, as if docker compose down had run before")
+    mode.add_argument("--saved", metavar="FILE", help="check up against a saved project after down, never start it")
     mode.add_argument("--save", metavar="FILE", help="save project mounts before down, without running Compose up or down")
     mode.add_argument("--demo", action="store_true", help="show a stop, without Docker")
     parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
@@ -137,5 +138,8 @@ def settings(argv, description):
     if opts.save is not None:
         require(opts.save and not (opts.old or opts.root), "save the whole project to a new file")
     opts.command = parse_command(opts.command, project_only=opts.save is not None)
+    if opts.saved is not None:
+        require(opts.saved and not opts.old, "compare with a saved project or --from, not both")
+        opts.after_down = True
     opts.only_check = opts.check or opts.after_down
     return opts

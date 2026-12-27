@@ -133,3 +133,111 @@ class Record(unittest.TestCase):
         with patch("os.fsync", side_effect=OSError("full")), self.assertRaises(OSError):
             main(self.save)
         self.assertEqual(list(self.path.parent.iterdir()), [])
+
+    def before_down(self):
+        self.invoke(self.save)
+        self.members.clear()
+        self.calls.clear()
+        self.replay = ["--saved", str(self.path), *COMPOSE, "up", "--pull", "never", "-d"]
+
+    def test_replay_is_read_only_and_uses_only_saved_containers(self):
+        self.before_down()
+        text = self.invoke(self.replay + ["--remove-orphans"])
+        self.assertIn("Checking blog as saved at", text)
+        self.assertIn("Checked paths agree", text)
+        self.assertNotIn("container", [args[1] for args in self.calls])
+        self.config["name"] = "notes"
+        self.config["volumes"]["disk"]["name"] = "notes_disk"
+        text = self.invoke(self.replay, 78)
+        for word in ("blog", "notes", "blog_disk", "notes_disk", "/d could start EMPTY"):
+            self.assertIn(word, text)
+        for word in ("keepmounts docker", "external:", "override", "first start"):
+            self.assertNotIn(word, text)
+
+    def test_no_saved_service_is_silently_dropped_or_invented(self):
+        self.before_down()
+        services = self.config["services"]
+        services["other"] = services.pop("db")
+        text = self.invoke(self.replay, 78)
+        self.assertIn("db: saved service missing", text)
+        self.assertIn("other: cannot tell", text)
+        self.assertNotIn("first start", text)
+
+    def test_missing_reused_or_undated_volume(self):
+        self.before_down()
+        for changed in ({"CreatedAt": "2026-11-01T11:12:13Z"}, {"Driver": "other"}, {"CreatedAt": None}):
+            self.volumes["blog_disk"] = dict(Name="blog_disk", CreatedAt="2026-10-02T11:12:13Z", Driver="local")
+            self.volumes["blog_disk"].update(changed)
+            self.assertIn("Cannot tell whether volume blog_disk", self.invoke(self.replay, 78))
+        self.volumes.clear()
+        self.assertIn("Cannot tell", self.invoke(self.replay, 78))
+
+    def test_anonymous_volume_is_never_inherited(self):
+        self.config["services"]["db"]["volumes"][0].pop("source")
+        self.before_down()
+        self.assertIn("a new anonymous volume", self.invoke(self.replay, 78))
+        self.config["services"]["db"]["volumes"].clear()
+        self.image["Volumes"] = {"/d": {}}
+        self.assertIn("a new anonymous volume", self.invoke(self.replay, 78))
+
+    def test_nested_mount_root_and_pgdata(self):
+        self.before_down()
+        volumes = self.config["services"]["db"]["volumes"]
+        volumes.append({"type": "tmpfs", "target": "/d/new"})
+        self.assertIn("/d/new", self.invoke(self.replay, 78))
+        self.invoke(["--root", "db=/d/db", *self.replay])
+        volumes.pop()
+        self.image["Env"] = ["PGDATA=/d/new"]
+        text = self.invoke(self.replay, 78)
+        self.assertIn("moves from /d/db to /d/new", text)
+        self.image.clear()
+        self.assertIn("Only one", self.invoke(self.replay, 78))
+
+    def test_second_replica_and_subpath_are_checked(self):
+        other = deepcopy(self.db)
+        other.update(Name="/blog-db-2", Id="b" * 64)
+        other["HostConfig"]["Mounts"] = [{"Target": "/d", "VolumeOptions": {"Subpath": "blue"}}]
+        self.members.append(other)
+        self.config["services"]["db"]["scale"] = 2
+        self.before_down()
+        text = self.invoke(self.replay, 78)
+        self.assertIn("blog-db-2", text)
+        self.assertIn("blog_disk/blue", text)
+
+    def test_same_bind_name_different_folder(self):
+        directory = self.path.parent / "data"
+        directory.mkdir()
+        self.db["Mounts"] = [{"Type": "bind", "Destination": "/d", "Source": str(directory)}]
+        self.config["services"]["db"]["volumes"] = [{"type": "bind", "target": "/d", "source": str(directory)}]
+        with patch("sys.platform", "linux"):
+            self.before_down()
+            self.invoke(self.replay)
+            directory.rename(directory.with_suffix(".old"))
+            directory.mkdir()
+            self.assertIn("device or inode", self.invoke(self.replay, 78))
+            directory.rmdir()
+            self.assertIn("missing", self.invoke(self.replay, 78))
+        with patch("sys.platform", "darwin"), self.assertRaisesRegex(Unknown, "Linux Docker host"):
+            main(self.replay)
+
+    def test_wrong_server_bad_file_and_conflicting_modes(self):
+        self.before_down()
+        self.engine = b"server-two"
+        with self.assertRaisesRegex(Unknown, "another Docker server"):
+            main(self.replay)
+        self.engine = b"server-one"
+        with self.assertRaisesRegex(Unknown, "--from"):
+            main(["--from", "db=container", *self.replay])
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            main(["--override", *self.replay])
+        original = self.path.read_bytes()
+        for broken in (b"", original[:80], b"{}", b'{"format":"keepmounts/1",' + original[1:],
+                       original.replace(b"keepmounts/1", b"keepmounts/2"),
+                       original.replace(b"blog_disk", b"notes_disk")):
+            self.path.write_bytes(broken)
+            with self.assertRaises(Unknown):
+                main(self.replay)
+        self.path.unlink()
+        os.mkfifo(self.path)
+        with self.assertRaisesRegex(Unknown, "regular file"):
+            main(self.replay)

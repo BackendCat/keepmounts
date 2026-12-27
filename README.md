@@ -72,7 +72,16 @@ A refusal gives 78 and leaves that project alone. The loop tries the remaining p
 
 Before you load data into a new Postgres, run `docker compose pull` and `keepmounts --check docker compose up`. A note tells you if the database would not be on your volume, for example with PostgreSQL 18 and a volume at the path of 17. It does not stop the start. [Where the images keep their data](docs/usage.md#first-start).
 
-Do not run `docker compose down` before `up` in a script. It removes the containers, and they are the record of where the data was.
+## Across a Compose down
+
+For routine updates, skip `down`. It removes the containers that record the mounts.
+If removal is necessary, use the [deploy hook](docs/usage.md#before-down) in the
+[source build](CONTRIBUTING.md). These options are unreleased.
+
+- Before removal, `keepmounts --save before.json docker compose -p blog` writes a new private file. Stop on failure.
+- Afterwards, `keepmounts --saved before.json docker compose -p blog up -d` checks the plan without starting it. A change or uncertainty gives 78.
+
+Check the recorded date. Names and creation times can recur. Keep data backups.
 
 ## What it finds
 
@@ -88,7 +97,7 @@ Do not run `docker compose down` before `up` in a script. It removes the contain
 
 The comparison is written in Rattle, a Rust-like language whose compiler checks proofs. It is a research preview. Given the two mount lists and the folders to check, the proved comparison accepts exactly when each checked folder, and every path below it, has the same storage before and after.
 
-The Python reader is [tested](docs/guarantees.md) separately. Tests cover 36 everyday changes and 200 random ones. Stand-ins reproduce 34 image updates. Three of 68 configurations stop, two for PostgreSQL 18 and one for Uptime Kuma 2.
+Reading Docker replies, saving and replaying records are [tested](docs/guarantees.md) separately. Tests cover 36 everyday changes and 200 random ones. Stand-ins reproduce 34 image updates. Three of 68 configurations stop, two for PostgreSQL 18 and one for Uptime Kuma 2.
 
 ## Limits
 

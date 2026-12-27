@@ -41,6 +41,7 @@ A program that stops everything would keep most of these promises. So the page a
 | With `--check`, `--after-down` and `--demo` no container is started, stopped or changed | tests | `test_repair_and_retry`, `tests/everyday.py` expect |
 | After a stop every container is the same as before | tests | `tests/deploy.py` replace, `tests/everyday.py` expect |
 | The suggested rescue command refuses to overwrite an existing `saved.tar` | tests | `test_rescue_protects_an_existing_copy` |
+| After removal a saved named volume can pass. A new anonymous volume, a missing service, a changed creation time or a replaced bind directory stops the check | tests | `tests/test_record.py` |
 | Saving includes stopped replicas, omits unrelated environment values and refuses an existing file or a changed container list | tests | `tests/test_record.py` |
 | The preview leaves Compose files alone | inspection of the Python code | `preview` in `keepmounts` |
 | `--yes` is refused, since Compose would delete a changed volume without a question | tests | `tests/everyday.py` volume_options |
@@ -58,7 +59,8 @@ A program that stops everything would keep most of these promises. So the page a
 - **The specification** in `specs/Lib.antt`: a mount decides where its target and all paths below it are stored, until another mount begins. Whoever wants to trust the proof has to agree with this file.
 - **The Rattle compiler and its library.** Rattle is a research preview. A build without proofs promises nothing.
 - **The answers of Docker and Compose.** `docker compose config` has to describe what `up` does next. If a later version of Compose hands volumes on in another way, a wrong answer is possible in both directions.
-- **Names of volumes.** The same name counts as the same storage.
+- **Names of volumes.** The comparison treats equal names as equal storage. Saved checks also compare Docker server ID, volume driver and creation time. Docker can reuse a name in the same second. A driver can change what lies behind that name.
+- **The record.** A saved check needs an authentic record of the right deployment. Its checksum detects accidental changes. Anyone who can write the file can replace the checksum too. The save checks container IDs twice. There is no transaction across Docker calls.
 - **Nothing changes meanwhile.** Compose reads the files again when it starts, usually within a second. There is no lock. A change of a file, an image or a container in that time is not noticed.
 - **The rights of the user.** Without root, Linux does not show the files of most containers. Then an existing folder at the same path counts as the same. A folder that the user may not enter counts as the same too.
 
@@ -68,4 +70,4 @@ A program that stops everything would keep most of these promises. So the page a
 - **That the new version can read the old data.** Read the upgrade guide of the image.
 - **That it notices every move of data inside an image.** It knows `VOLUME` and `PGDATA`, and no configuration of an application.
 - **That a stop means a loss.** It may stop at a change that you want. `--override` is for that.
-- **That it remembers.** It compares with the containers that exist now. After `docker compose down`, or after a second start with other storage, the older place is not known any more.
+- **That a record is current.** The ordinary check uses existing containers. `--saved` compares the specified past state with a plan after removal. It cannot detect a deployment between the save and removal. Device and inode numbers on the host can be reused. Without permission to see inside a running container, its bind path may already point elsewhere at save time.

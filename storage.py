@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import signal
+from stat import S_ISREG
 import subprocess
 import tempfile
 import zipfile
@@ -366,3 +367,17 @@ def publish(path, raw):
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+def read_record(path):
+    # Never wait on a pipe or read a device as a mount record.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(fd)
+        require(S_ISREG(info.st_mode) and info.st_size <= MAX_INPUT, "expected a regular file up to 16 MiB")
+        raw = src.read(MAX_INPUT + 1)
+    data = read_json(raw)
+    require(isinstance(data, dict) and data.get("format") == "keepmounts/1", "unknown mount record format")
+    data.pop("sha256", None)
+    require(raw == record_bytes(data), "incomplete or changed mount record")
+    return data

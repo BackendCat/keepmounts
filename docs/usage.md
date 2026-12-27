@@ -25,6 +25,7 @@ Leave the old containers in place for comparison. Have the scheduler report any 
 | `--check` | Only looks. It never starts anything |
 | `--override` | Accepts service warnings only. On macOS even this option stops at a current or planned bind mount, including a config or secret mounted from a file |
 | `--save FILE docker compose [PROJECT OPTIONS]` | Save the service containers of this project to a new file. Omit `up` and `down` |
+| `--saved FILE` | Check a planned up against saved mounts after removal. Never start it |
 | `--after-down` | Only looks, and tells what `docker compose down` and then `up` would leave behind. Run it before `down` |
 | `--from SERVICE=CONTAINER` | Compares with this container, for example one that `docker run` made |
 | `--root SERVICE=/PATH` | Compares only this folder of the service, and what is below it |
@@ -60,12 +61,40 @@ It is written with private permissions, synced and linked into place.
 A kill can leave a hidden temporary file. After a late error the complete
 record may already exist. Use a fresh name before trying again.
 
+## Check a saved project
+
+Use the record for that deployment. Prepare the local images for the new plan
+and use the same Docker server. Run this even if the project name changed.
+
+```bash
+keepmounts --saved "$run/mounts.json" docker compose -p blog up --pull never -d
+```
+
+The check prints the recorded project and UTC time. It never runs `up`.
+It compares the saved replicas with the selected services after removal,
+without handing on anonymous volumes. An unmatched service on either side
+stops the check. Include all saved profiles. `--root` narrows the comparison
+as usual. A saved check still checks the identity of all recorded mounts.
+Do not combine it with `--from` or `--override`.
+
+A zero status means the checked paths agree. Check the date and project yourself.
+A newer deployment can have used other storage. Verify your backups and make
+sure no writer is using the old volume before starting anything. A changed
+server, missing volume, missing creation time, changed driver or creation time,
+or changed host device or inode prevents a match. Equal values can recur.
+A folder can also have changed before the save, especially without root.
+
+Use a trusted, unedited regular file (format `keepmounts/1`, up to 16 MiB, no
+symlinks). SHA-256 detects accidental edits. Anyone can make a new record
+with a valid checksum. The check uses the local Docker CLI and Compose.
+A record alone cannot establish which volumes still exist.
+
 ## Exit status
 
 | Status | Meaning |
 |---|---|
-| 0 | Check passed. First-start notes can appear |
-| 78 | It stopped, and Compose was not started. The reason is on standard error |
+| 0 | Record saved or check passed. A live check can print first-start notes |
+| 78 | Change, uncertainty or error. The reason is on standard error. No up was started |
 | 2 | Unknown flag or missing argument. Invalid `SERVICE=VALUE` assignments give 78 |
 | any other | From Compose |
 

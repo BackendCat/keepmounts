@@ -105,10 +105,17 @@ class Preview(unittest.TestCase):
             other["Config"]["Image"] = image
             self.assertIn("old-worker", self.preview(78, extra=["--remove-orphans"]))
 
+    def test_override_cannot_bypass_bad_root(self):
+        for old in (self.old, None):
+            self.old = old
+            with self.assertRaisesRegex(Unknown, "canonical path"):
+                self.run_command("--override", "--root", "db=relative")
+
     def test_first_start_checks_root(self):
         self.old = None
         for root in ("relative", "/old,relative", "/one,/two,/three"):
-            self.preview(78, "--root", "db=" + root)
+            with self.assertRaises(Unknown):
+                self.preview(78, "--root", "db=" + root)
 
     def test_many_volumes_of_an_image(self):
         self.old["Config"]["Env"] = self.image["Config"]["Env"] = []

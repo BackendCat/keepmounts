@@ -4,7 +4,7 @@
 
 - Warn when removing an orphan would leave a volume behind, even if the other services still exist.
 - Warn when an updated image declares its first volume over the old container filesystem.
-- Check `--root` on first starts too. The rescue command protects an existing `saved.tar`.
+- Reject invalid `--root` paths even on first starts and with `--override`. The rescue command protects an existing `saved.tar`.
 - Restore packaging for macOS, ARM Linux and older PCs. The same Python code runs in every archive. On a Mac, bind mounts stop the check even with `--override`, including on first starts and when removing orphans.
 
 ## 0.2.4 - 2026-12-26

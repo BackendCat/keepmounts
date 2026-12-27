@@ -438,8 +438,6 @@ def first_pgdata(config, service, name, command):
 def check(config, key, service, opts):
     refuse_bind(planned_kinds(config, service))
     project = identifier(config["name"])
-    if key in opts.root:
-        roots(opts.root[key], {}, {}, {}, [])
     if service.get("provider"):
         return
     count = service.get("scale", service.get("deploy", {}).get("replicas", 1))
@@ -525,6 +523,8 @@ def compare_one(config, key, service, image, current, opts):
 
 
 def preview(opts):
+    for path in opts.root.values():
+        roots(path, {}, {}, {}, [])
     command = opts.command
     version = run(*command.compose, "version", "--short").decode().strip().lstrip("v")
     number = re.match(r"(\d+)\.(\d+)", version)

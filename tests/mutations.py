@@ -50,6 +50,21 @@ FAULTS = [
 ]
 
 
+RECORD_FAULTS = [
+    ("overwrite", "storage.py", "os.link(tmp, path)", "Path(path).write_bytes(raw)"),
+    ("checksum", "storage.py", "raw == record_bytes(data)", "True"),
+    ("bind-list", "keepmounts", "check_bind_specs(current, rows)", "pass"),
+    ("racing-save", "keepmounts", "ids == sorted(container_ids(project=project))", "True"),
+    ("server", "keepmounts", 'engine_id() == data["engine"]', "True"),
+    ("reused", "keepmounts", "facts != actual[name]", "False"),
+    ("undated", "keepmounts", 'require(dated(facts),', 'require(True,'),
+    ("saved-anonymous", "command.py", "opts.after_down = True", "opts.after_down = False"),
+    ("saved-config", "storage.py", "targets[r.target] == path_text(r.offset)", "True"),
+    ("saved-status", "keepmounts", "return STOP if warnings else 0", "return 0"),
+    ("clue-status", "keepmounts", "volume_clues(opts)\n        return STOP", "volume_clues(opts)\n        return 0"),
+]
+
+
 def run(folder):
     env = os.environ.copy()
     env.setdefault("KEEPMOUNTS_CORE", str(ROOT / ".cache" / "locations"))
@@ -57,15 +72,14 @@ def run(folder):
                           cwd=folder, capture_output=True, text=True, timeout=30, env=env)
 
 
-def main():
-    run(ROOT).check_returncode()
-    for name, filename, before, after in FAULTS:
+def try_faults(faults, tests):
+    for name, filename, before, after in faults:
         folder = Path("mutation-" + name)
         folder.mkdir()
         for src in ("keepmounts", "command.py", "storage.py"):
             shutil.copy(ROOT / src, folder / src)
         (folder / "tests").mkdir()
-        for src in ("test_preview.py", "test_command.py"):
+        for src in tests:
             shutil.copy(ROOT / "tests" / src, folder / "tests")
 
         target = folder / filename
@@ -81,4 +95,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run(ROOT).check_returncode()
+    try_faults(FAULTS, ("test_preview.py", "test_command.py"))
+    try_faults(RECORD_FAULTS, ("test_record.py",))

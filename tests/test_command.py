@@ -115,6 +115,12 @@ class Command(unittest.TestCase):
                 self.assertEqual(len(list(records.glob("*/mounts.json"))), 1)
                 self.assertEqual(Path(tmp, "removed").exists(), status == 0)
 
+    def test_help_explains_the_status(self):
+        call = subprocess.run([PROGRAM, "--help"], capture_output=True, text=True, timeout=15)
+        self.assertEqual(call.returncode, 0)
+        self.assertIn("Status 78: the update was stopped", call.stdout)
+        self.assertIn("without Docker, and exit 0", call.stdout)
+
     def test_repair_and_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             docker = Path(tmp, "docker")

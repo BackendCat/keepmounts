@@ -112,7 +112,9 @@ def settings(argv, description):
     parser = argparse.ArgumentParser(prog="keepmounts", description=description, allow_abbrev=False,
                                      usage="%(prog)s [options] docker compose [options] up [options] [SERVICE...]\n"
                                            "       %(prog)s --save FILE docker compose [options]\n"
-                                           "       %(prog)s --volumes [--sizes] (--project PROJECT | NAME...)")
+                                           "       %(prog)s --volumes [--sizes] (--project PROJECT | NAME...)",
+                                     epilog="Status 78: the update was stopped or could not be checked. "
+                                            "After a good check it is that of docker compose, or 0 if nothing was started.")
     version = VERSION
     if portable_digest() is not None:
         version += " Unproved means this build lacks Rattle's compiler proof."
@@ -127,7 +129,7 @@ def settings(argv, description):
     mode.add_argument("--volumes", action="store_true", help="show volume clues only, always exit 78")
     parser.add_argument("--project", help="with --volumes, list volumes labelled for this project")
     parser.add_argument("--sizes", action="store_true", help="with --volumes, ask Docker for daemon-wide disk usage")
-    mode.add_argument("--demo", action="store_true", help="show a stop, without Docker")
+    mode.add_argument("--demo", action="store_true", help="show a stop, without Docker, and exit 0")
     parser.add_argument("--from", dest="old", action="append", default=[], metavar="SERVICE=CONTAINER",
                         help="compare with this container")
     parser.add_argument("--root", action="append", default=[], metavar="SERVICE=/OLD[,/NEW]",

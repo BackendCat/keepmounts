@@ -5,6 +5,7 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -82,6 +83,14 @@ else:
 
 
 class Command(unittest.TestCase):
+    def test_missing_docker_points_to_the_demo(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "python3").symlink_to(sys.executable)
+            call = subprocess.run([PROGRAM, "docker", "compose", "up"], env=dict(PATH=folder),
+                                  capture_output=True, text=True, timeout=15)
+        self.assertEqual((call.returncode, call.stdout), (78, ""))
+        self.assertIn("cannot find docker. keepmounts --demo", call.stderr)
+
     def test_deploy_hook(self):
         hook = """
         run=$(mktemp -d "${records:?}/deploy.XXXXXXXX") &&

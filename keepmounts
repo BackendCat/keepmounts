@@ -27,7 +27,10 @@ SYSTEM = [parts(p) for p in ("/dev", "/proc", "/sys", "/run/secrets", "/etc/host
 
 
 def run(*words):
-    call = subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    try:
+        call = subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    except FileNotFoundError:
+        raise Unknown(f"cannot find {shlex.quote(words[0])}. keepmounts --demo shows a stop without Docker.") from None
     reason = call.stderr.decode(errors="replace").strip().splitlines()[-3:]
     require(call.returncode == 0, "\n  ".join([shlex.join(words[:3]) + " failed", *reason]))
     return call.stdout

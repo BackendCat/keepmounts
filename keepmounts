@@ -346,7 +346,16 @@ def project_folder(command):
 
 def repository(image):
     head, slash, name = image.partition("@")[0].rpartition("/")
-    return head + slash + name.partition(":")[0]
+    path = head + slash + name.partition(":")[0]
+    # Docker Hub omits both its host and the official images' namespace in short names.
+    host, slash, rest = path.partition("/")
+    if slash and host in ("docker.io", "index.docker.io"):
+        path = rest
+    elif slash and (host == "localhost" or "." in host or ":" in host):
+        return path
+    if "/" not in path:
+        path = "library/" + path
+    return "docker.io/" + path
 
 
 def earlier_names(config, key, image, command):
@@ -355,6 +364,7 @@ def earlier_names(config, key, image, command):
     service = config["services"][key]
     # Without image:, Compose names the built image after the project, so the name changes with the folder.
     built = service.get("build") is not None and not service.get("image")
+    wanted = repository(image)
     volumes = {item.get("source") for item in service.get("volumes", []) if item["type"] == "volume"}
     for other in containers(service=key):
         same_file = file and label(other, "project.config_files").split(",")[0] == file
@@ -369,14 +379,17 @@ def earlier_names(config, key, image, command):
             yield other
         elif project == named_after and gone(home):
             old_image = repository(other["Config"]["Image"])
-            mounted = {m.get("Name") for m in other["Mounts"]}
-            if old_image == repository(image) or built and (
-                    mounted & {f"{project}_{source}" for source in volumes}
-                    or mounted and old_image in (f"{project}-{key}", f"{project}_{key}")):
+            if old_image == wanted:
                 yield other
+            elif built and other["Mounts"]:
+                mounted = {m.get("Name") for m in other["Mounts"]}
+                old_volumes = {f"{project}_{source}" for source in volumes}
+                old_names = {repository(f"{project}-{key}"), repository(f"{project}_{key}")}
+                if mounted & old_volumes or old_image in old_names:
+                    yield other
 
     leftover = [c for c in containers(project=config["name"])
-                if repository(c["Config"]["Image"]) == repository(image)]
+                if repository(c["Config"]["Image"]) == wanted]
     if leftover:
         known = run(*command.config("--profile", "*", "config", "--services")).decode().split()
         yield from (c for c in leftover if label(c, "service") not in known)

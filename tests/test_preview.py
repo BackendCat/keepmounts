@@ -570,6 +570,22 @@ class Preview(unittest.TestCase):
         self.old["Config"]["Image"] = "registry:5000/another:v1"
         self.preview(0, note=True)
 
+    def test_folder_rename_with_docker_hub_image(self):
+        self.old["Config"]["Labels"].update({
+            "com.docker.compose.project": "blog",
+            "com.docker.compose.project.working_dir": "/made-up-keepmounts-path/blog"})
+        self.old["Config"]["Image"] = "postgres:17"
+        self.old["Mounts"][0]["Name"] = "blog_store"
+
+        for image in ("docker.io/library/postgres:18", "library/postgres:18", "docker.io/postgres:18"):
+            with self.subTest(image=image):
+                self.service["image"] = image
+
+                self.assertIn("blog_store", self.preview(78))
+
+        self.service["image"] = "registry:5000/library/postgres:18"
+        self.assertIn("first start", self.preview(0, note=True))
+
     def test_built_image_with_compatibility(self):
         del self.service["image"]
         self.service["build"] = {"context": "."}
